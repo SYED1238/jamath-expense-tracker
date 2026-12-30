@@ -46,6 +46,7 @@ create table public.khidmat_transactions (
   server_received_at timestamptz not null default now(),
   receipt_path text,
   receipt_name text,
+  notes text,
   corrects_transaction_id uuid references public.khidmat_transactions(id),
   linked_ledger_entry_id uuid references public.ledger_entries(id),
   status text not null default 'recorded' check (status in ('recorded','void')),

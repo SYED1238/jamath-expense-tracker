@@ -35,3 +35,9 @@ Contributions are pooled without equalising individual amounts. Personal out-of-
 - After a new deployment, the service worker updates the app automatically.
 
 Note: offline mode keeps this device's localStorage data available; it does not sync records between devices. Shared cloud sync still requires authenticated Supabase integration and membership-based RLS policies.
+
+
+## Khidmat module
+The Khidmat module supports one shared daily cash duty for two assigned Sathis, multiple advances, purchases paid from the shared advance or personal money, cash returns, personal-expense reimbursements, delayed hisab submission and Ameer settlement verification. Each transaction stores the phone event timestamp and timezone separately from the device-recorded timestamp; the Supabase migration also records the database receipt timestamp.
+
+The module is currently offline/localStorage-first, consistent with the rest of the app. Receipt photos are kept in local browser storage (maximum 900 KB per image). They are not uploaded to Supabase yet. Apply `supabase/migrations/0002_khidmat_hisab.sql` after the initial schema when preparing the cloud backend. This migration enables RLS and deliberately installs no access policies; do not expose the new tables until authenticated membership and Ameer/Sathi role policies are implemented and tested. Do not use browser-local records as the shared authoritative ledger.

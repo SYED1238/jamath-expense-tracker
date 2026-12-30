@@ -89,8 +89,8 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
       ? duties.map((item) => item.id === duty.id ? nextDuty : item)
       : [...duties, nextDuty];
     try {
-      onSave(next);
-      return true;
+      const result = onSave(next);
+      return result !== false;
     } catch {
       ping('Could not save on this device. Export a backup and check storage space.');
       return false;
@@ -115,7 +115,9 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         type === 'reimbursement' ? 'Personal expense reimbursed' : '',
       category: categories[0],
       expenseSource: 'advance',
-      paidBy: type === 'return' || type === 'reimbursement' ? 'Ameer' : duty.sathis[0],
+      paidBy: type === 'expense' ? duty.sathis[0] : type === 'return' ? duty.sathis.join(' & ') : 'Ameer',
+      counterparty: type === 'advance' || type === 'reimbursement' ? duty.sathis.join(' & ') : 'Ameer',
+      recordedBy: 'Ameer',
       paymentMethod: 'Cash',
       occurredAt: localDateTimeValue(),
       timezone: getLocalTimezone(),
@@ -247,6 +249,8 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
                 <b>{transaction.description}</b>
                 <small>{typeLabels[transaction.type]} · {formatKhidmatDateTime(transaction)} · {transaction.paidBy || duty.sathis.join(' & ')}</small>
                 {transaction.type === 'expense' && <small>{transaction.category} · {transaction.expenseSource === 'advance' ? 'Shared advance' : 'Personal money'}</small>}
+                {transaction.counterparty && <small>Counterparty: {transaction.counterparty}</small>}
+                {transaction.notes && <small>Note: {transaction.notes}</small>}
                 {transaction.receiptDataUrl && <a href={transaction.receiptDataUrl} target="_blank" rel="noreferrer">View receipt · {transaction.receiptName}</a>}
                 <small className="kh-recorded-time">Recorded on device: {formatKhidmatDateTime({ occurredAt: transaction.recordedAt, timezone: transaction.recordedTimezone })}</small>
               </div>
@@ -272,7 +276,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
             <Field label="Paid by"><select value={form.paidBy} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}>{duty.sathis.map((name) => <option key={name}>{name}</option>)}</select></Field>
             <Field label="Paid using"><select value={form.expenseSource} onChange={(event) => setForm({ ...form, expenseSource: event.target.value })}><option value="advance">Shared Khidmat cash</option><option value="personal">Personal money</option></select></Field>
           </>}
-          {modal !== 'expense' && <Field label="Recorded by"><input value={form.paidBy || ''} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}/></Field>}
+          {modal !== 'expense' && <><Field label={modal === 'return' ? 'Returned by' : 'Given / paid by'}><input value={form.paidBy || ''} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}/></Field>{modal === 'reimbursement' && <Field label="Received by"><select value={form.counterparty || duty.sathis[0]} onChange={(event) => setForm({ ...form, counterparty: event.target.value })}>{duty.sathis.map((name) => <option key={name}>{name}</option>)}</select></Field>}</>}
           <Field label="Payment method"><select value={form.paymentMethod} onChange={(event) => setForm({ ...form, paymentMethod: event.target.value })}>{methodOptions.map((method) => <option key={method}>{method}</option>)}</select></Field>
           {(modal === 'advance' || modal === 'return') && <Field label="Description (optional)"><input value={form.description || ''} onChange={(event) => setForm({ ...form, description: event.target.value })}/></Field>}
           {modal === 'expense' && <Field label="Receipt photo (optional)"><input type="file" accept="image/*" capture="environment" onChange={(event) => setReceiptFile(event.target.files?.[0] || null)}/><small className="kh-file-note"><Camera size={13}/> JPG, PNG or WebP · max 900 KB</small></Field>}

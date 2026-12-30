@@ -103,6 +103,7 @@ export function getKhidmatBalance(duty) {
 export function recordKhidmatTransaction(duty, input) {
   if (!duty) throw new Error('Assign the two Khidmat Sathis first.');
   if (duty.settlement?.status === 'settled') throw new Error('This Khidmat duty is already settled.');
+  if (duty.completedAt && input.type === 'advance') throw new Error('The duty is marked complete. Reopen it before issuing another advance.');
   if (!TYPES.has(input.type)) throw new Error('Choose a valid transaction type.');
 
   const amount = Number(input.amount);
@@ -151,9 +152,17 @@ export function recordKhidmatTransaction(duty, input) {
     receiptName: input.receiptName || null,
     receiptDataUrl: input.receiptDataUrl || null,
     recordedBy: input.recordedBy || null,
+    counterparty: input.counterparty || null,
+    notes: input.notes || null,
   };
 
-  return { ...duty, transactions: [...duty.transactions, transaction] };
+  // Any late transaction invalidates the previous submission and requires resubmission.
+  return {
+    ...duty,
+    submittedAt: duty.submittedAt ? null : duty.submittedAt,
+    status: duty.completedAt ? 'awaiting_hisab' : (duty.status || 'in_progress'),
+    transactions: [...duty.transactions, transaction],
+  };
 }
 
 export function markKhidmatCompleted(duty, at = new Date().toISOString()) {

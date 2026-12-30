@@ -1,0 +1,30 @@
+# Khidmat Hisab — implementation notes
+
+## Agreed operating model
+- One Khidmat duty per journey day.
+- Exactly two named Sathis share a single custody balance.
+- The Ameer can issue an initial advance and multiple additional advances during the duty.
+- Purchases are recorded as paid from the shared advance or from a Sathi's personal money.
+- Cash returns are recorded separately and can happen after the duty day.
+- Personal purchases create a reimbursement due; the Ameer records reimbursement as its own transaction.
+- Remaining cash is returned to the Ameer. A new day's duty starts with a fresh advance.
+- Duties may be marked complete, submitted later, and settled only after the custody balance and reimbursement due reach zero.
+
+## Accounting
+- Cash with Sathis = advances − purchases paid from shared advance − cash returned.
+- Reimbursement due = personal purchases − reimbursements paid.
+- Shared-advance purchases reduce the main journey fund once.
+- Personal purchases appear as journey costs but do not reduce the fund until reimbursed.
+- Reimbursement reduces the main fund but is not counted as a second journey purchase.
+- Advances and returns are custody transfers, not expenses.
+- A negative/over-return balance is rejected by the transaction rules.
+
+## Time integrity
+- `occurredAt` records the event time selected from the submitting phone's local date/time field.
+- `timezone` records that phone's IANA timezone.
+- `recordedAt` and `recordedTimezone` record when and where the app stored the transaction on the device.
+- `serverReceivedAt` remains null in local mode. The database migration provides `server_received_at DEFAULT now()` for the eventual server receipt timestamp.
+- A delayed submission keeps the original `occurredAt` and journey day.
+
+## Current implementation boundary
+The React module is offline/localStorage-first. The migration is a schema foundation only. Authentication, Ameer/Sathi authorization, RLS policies, Supabase writes, receipt Storage uploads, multi-device synchronization and cross-device conflict handling are not yet enabled. Do not use the local data store as the official shared ledger.

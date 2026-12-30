@@ -5,7 +5,7 @@ import {createDirectKhidmatEntry,recordDirectKhidmatReimbursement,directKhidmatD
 import {localDateTimeValue,getLocalTimezone} from '../lib/khidmat';
 
 export default function DirectKhidmatPanel({entries=[],onSave=()=>{}}){
- const [form,setForm]=useState({amount:'',description:'',category:'Food & groceries',paidFrom:'fund',paidBy:'Ameer',paymentMethod:'Cash',occurredAt:localDateTimeValue(),timezone:getLocalTimezone()});
+ const [form,setForm]=useState({amount:'',description:'',category:'Food & groceries',day:1,paidFrom:'fund',paidBy:'Ameer',paymentMethod:'Cash',occurredAt:localDateTimeValue(),timezone:getLocalTimezone()});
  const [reimburse,setReimburse]=useState(''); const [error,setError]=useState('');
  const due=directKhidmatDue(entries);
  const save=()=>{try{const item=createDirectKhidmatEntry(form);if(onSave([...entries,item])===false)return;setForm({...form,amount:'',description:''});setError('Saved direct Khidmat purchase.')}catch(e){setError(e.message)}};
@@ -13,6 +13,7 @@ export default function DirectKhidmatPanel({entries=[],onSave=()=>{}}){
  return <section className="panel" style={{marginTop:18}}>
   <div className="panelTitle"><div><b>Ameer Direct Khidmat</b><small>Record purchases without assigning two Sathis or issuing an advance.</small></div><span className="badge">Direct</span></div>
   <div className="formgrid">
+   <label className="field"><span>Journey day</span><select value={form.day} onChange={e=>setForm({...form,day:Number(e.target.value)})}>{Array.from({length:40},(_,i)=><option key={i+1} value={i+1}>Day {String(i+1).padStart(2,'0')}</option>)}</select></label>
    <label className="field"><span>What was purchased?</span><input value={form.description} onChange={e=>setForm({...form,description:e.target.value})} placeholder="e.g. Rice, vegetables and groceries"/></label>
    <label className="field"><span>Amount (₹)</span><input type="number" min="0.01" step="0.01" value={form.amount} onChange={e=>setForm({...form,amount:e.target.value})}/></label>
    <label className="field"><span>Category</span><select value={form.category} onChange={e=>setForm({...form,category:e.target.value})}>{['Food & groceries','Vegetables','Drinking water','Cooking supplies','Cleaning supplies','Other'].map(x=><option key={x}>{x}</option>)}</select></label>

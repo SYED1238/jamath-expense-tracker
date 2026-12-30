@@ -98,7 +98,6 @@ export function createKhidmatDuty({
   sathiOne,
   sathiTwo,
   sathis: assignedSathis,
-  label = '',
   id = makeId(),
   createdAt = new Date().toISOString(),
   timezone = getLocalTimezone(),
@@ -118,7 +117,6 @@ export function createKhidmatDuty({
     id,
     dayNumber: day,
     dutyDate,
-    label: String(label || '').trim() || null,
     sathis,
     status: 'assigned',
     createdAt,
@@ -375,7 +373,7 @@ export function formatKhidmatSummaryText(duty) {
   const balance = getKhidmatBalance(duty);
   const inr = (value) =>
     new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0));
-  const heading = `Khidmat Hisab — Day ${String(duty.dayNumber).padStart(2, '0')}${duty.label ? ` (${duty.label})` : ''}`;
+  const heading = `Khidmat Hisab — Day ${String(duty.dayNumber).padStart(2, '0')}`;
   const dateLabel = formatDisplayDate(duty.dutyDate) || duty.dutyDate || '';
   const activeExpenses = (duty.transactions || []).filter((t) => t.status !== 'void' && t.type === 'expense');
   const lines = [
@@ -395,7 +393,7 @@ export function formatKhidmatSummaryText(duty) {
   if (activeExpenses.length) {
     lines.push('', 'Expenses:');
     activeExpenses.forEach((tx) => {
-      lines.push(`- ${tx.description}: ${inr(tx.amount)} (${tx.expenseSource === 'advance' ? 'Shared' : 'Personal'}${tx.paidBy ? ` · ${tx.paidBy}` : ''})`);
+      lines.push(`- ${tx.description}: ${inr(tx.amount)} (${tx.expenseSource === 'advance' ? 'Shared' : 'Personal'})`);
     });
   }
   if (duty.settlement?.status === 'settled') {

@@ -242,21 +242,22 @@ test('voidKhidmatTransaction enforces accounting invariants and keeps audit trai
   assert.throws(() => voidKhidmatTransaction(settled, 'a-1'));
 });
 
-test('splitKhidmatDutiesForDay supports multiple shifts on the same day', () => {
-  let morning = createKhidmatDuty({ dayNumber: 1, dutyDate: '2026-12-30', label: 'Morning', sathiOne: 'Fahad', sathiTwo: 'Khalid', id: 'm1', createdAt: '2026-12-30T03:00:00.000Z' });
-  morning = settleKhidmatDuty(submitKhidmatHisab(markKhidmatCompleted(morning)), { verifiedAt: '2026-12-30T06:00:00.000Z', verifiedBy: 'Treasurer', notes: 'All ok' });
-  const evening = createKhidmatDuty({ dayNumber: 1, dutyDate: '2026-12-30', label: 'Evening', sathiOne: 'Zaid', sathiTwo: 'Bilal', id: 'e1', createdAt: '2026-12-30T10:00:00.000Z' });
+test('splitKhidmatDutiesForDay supports multiple duties on the same day', () => {
+  let first = createKhidmatDuty({ dayNumber: 1, dutyDate: '2026-12-30', label: 'Morning', sathiOne: 'Fahad', sathiTwo: 'Khalid', id: 'm1', createdAt: '2026-12-30T03:00:00.000Z' });
+  assert.equal('label' in first, false);
+  first = settleKhidmatDuty(submitKhidmatHisab(markKhidmatCompleted(first)), { verifiedAt: '2026-12-30T06:00:00.000Z', verifiedBy: 'Treasurer', notes: 'All ok' });
+  const second = createKhidmatDuty({ dayNumber: 1, dutyDate: '2026-12-30', sathiOne: 'Zaid', sathiTwo: 'Bilal', id: 'e1', createdAt: '2026-12-30T10:00:00.000Z' });
   const otherDay = createKhidmatDuty({ dayNumber: 2, dutyDate: '2026-12-31', sathiOne: 'A', sathiTwo: 'B', id: 'd2' });
 
-  const split = splitKhidmatDutiesForDay([morning, evening, otherDay], 1);
+  const split = splitKhidmatDutiesForDay([first, second, otherDay], 1);
   assert.deepEqual(split.activeDuties.map((d) => d.id), ['e1']);
   assert.deepEqual(split.settledDuties.map((d) => d.id), ['m1']);
-  assert.equal(morning.settlement.verifiedBy, 'Treasurer');
-  assert.equal(morning.settlement.notes, 'All ok');
+  assert.equal(first.settlement.verifiedBy, 'Treasurer');
+  assert.equal(first.settlement.notes, 'All ok');
 });
 
 test('getKhidmatSathiBreakdown, getKhidmatSummary, and formatKhidmatSummaryText compute accurately', () => {
-  let d1 = createKhidmatDuty({ dayNumber: 3, dutyDate: '2026-12-30', label: 'Lunch', sathiOne: 'Fahad', sathiTwo: 'Khalid', id: 'd3' });
+  let d1 = createKhidmatDuty({ dayNumber: 3, dutyDate: '2026-12-30', sathiOne: 'Fahad', sathiTwo: 'Khalid', id: 'd3' });
   d1 = add(d1, 'advance', 1000, { counterparty: 'Fahad' });
   d1 = add(d1, 'expense', 600, { description: 'Rice', expenseSource: 'advance', paidBy: 'Fahad' });
   d1 = add(d1, 'expense', 150, { description: 'Spices', expenseSource: 'personal', paidBy: 'Khalid' });
@@ -279,8 +280,8 @@ test('getKhidmatSathiBreakdown, getKhidmatSummary, and formatKhidmatSummaryText 
   });
 
   const text = formatKhidmatSummaryText(d1);
-  assert.match(text, /Day 03 \(Lunch\)/);
-  assert.match(text, /Rice/);
-  assert.match(text, /Spices/);
+  assert.match(text, /Khidmat Hisab — Day 03$/m);
+  assert.match(text, /- Rice: ₹600\.00 \(Shared\)/);
+  assert.match(text, /- Spices: ₹150\.00 \(Personal\)/);
   assert.match(text, /Reimbursement due/);
 });

@@ -16,7 +16,6 @@ import {
   formatKhidmatSummaryText,
   getJourneyDayForDate,
   getKhidmatBalance,
-  getKhidmatSathiBreakdown,
   getKhidmatSummary,
   khidmatStatus,
   getLocalTimezone,
@@ -30,7 +29,6 @@ import {
 } from '../lib/khidmat';
 
 const categories = ['Food & groceries', 'Vegetables', 'Drinking water', 'Transport', 'Supplies', 'Medical', 'Other'];
-const shiftPresets = ['Morning', 'Afternoon', 'Evening', 'Breakfast', 'Lunch', 'Dinner'];
 const methodOptions = ['Cash', 'UPI', 'Bank', 'Card'];
 const typeTitles = {
   advance: 'Give shared advance',
@@ -98,28 +96,6 @@ function WorkflowStepper({ duty }) {
   );
 }
 
-function SathiBreakdown({ duty }) {
-  const rows = useMemo(() => getKhidmatSathiBreakdown(duty), [duty]);
-  const hasActivity = rows.some((r) => r.advanceGiven > 0 || r.spentFromAdvance > 0 || r.spentPersonally > 0 || r.returned > 0 || r.reimbursed > 0);
-  if (!hasActivity) return null;
-  return (
-    <div className="kh-sathi-breakdown">
-      <div className="kh-breakdown-head">Per-Sathi summary</div>
-      <div className="kh-breakdown-grid">
-        {rows.map((row) => (
-          <div className="kh-breakdown-item" key={row.name}>
-            <b>{row.name}</b>
-            <small>
-              Adv {money(row.advanceGiven)} · Shared {money(row.spentFromAdvance)} · Personal {money(row.spentPersonally)}
-              {row.personalDue > 0.009 ? ` (Due ${money(row.personalDue)})` : ''}
-            </small>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function KhidmatModule({ duties = [], onSave, startDate = '', onOpenSettings = null }) {
   const [selectedDay, setSelectedDay] = useState(() => getJourneyDayForDate(startDate, localDateString()));
   const [activeDutyId, setActiveDutyId] = useState('');
@@ -162,7 +138,6 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
     return source.filter((item) => {
       const hay = [
         `day ${item.dayNumber}`,
-        item.label || '',
         item.dutyDate || '',
         ...(item.sathis || []),
         ...(item.transactions || []).map((t) => t.description || ''),
@@ -192,13 +167,10 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
   };
 
   const openAssign = (editingDuty = null) => {
-    const suggestedRound = daySettledDuties.length + activeDuties.length + 1;
     setForm({
       editingId: editingDuty?.id || null,
-      label: editingDuty?.label || (suggestedRound > 1 ? `Shift ${suggestedRound}` : ''),
-      sathis: editingDuty?.sathis?.length
-        ? editingDuty.sathis.map((name) => ({ name, advance: '0' }))
-        : [{ name: '', advance: '0' }, { name: '', advance: '0' }],
+      sathis: editingDuty?.sathis?.length ? [...editingDuty.sathis] : ['', ''],
+      sharedAdvance: '0',
       dutyDate: editingDuty?.dutyDate || scheduledDate || localDateString(),
     });
     setModal('assign');
@@ -206,17 +178,17 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
 
   const openTransaction = (type) => {
     if (!duty) return ping('Assign the Khidmat Sathis first.');
+    const teamName = duty.sathis.join(' & ');
     setReceiptFile(null);
     setForm({
       amount: '',
-      description: type === 'advance' ? 'Advance issued' :
+      description: type === 'advance' ? 'Shared advance issued' :
         type === 'return' ? 'Cash returned' :
         type === 'reimbursement' ? 'Personal expense reimbursed' : '',
       category: categories[0],
       expenseSource: 'advance',
-      paidBy: type === 'expense' ? duty.sathis[0] : type === 'return' ? duty.sathis[0] : 'Coordinator',
-      counterparty: type === 'advance' ? duty.sathis[0] : type === 'reimbursement' ? duty.sathis[0] : 'Coordinator',
-      recordedBy: 'Coordinator',
+      paidBy: type === 'expense' || type === 'return' ? teamName : 'Common fund',
+      counterparty: type === 'advance' || type === 'reimbursement' ? teamName : 'Common fund',
       paymentMethod: 'Cash',
       occurredAt: dutyDateTimeDefault(duty.dutyDate),
       timezone: getLocalTimezone(),
@@ -285,23 +257,20 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
     try {
       const editingDuty = form.editingId ? duties.find((item) => item.id === form.editingId) : null;
       if (editingDuty?.settlement?.status === 'settled') throw new Error('A settled duty cannot be reassigned.');
-      const sathis = (form.sathis || []).map((item) => ({
-        name: String(item.name || '').trim(),
-        advance: Number(item.advance || 0),
-      }));
+      const sathis = (form.sathis || []).map((name) => String(name || '').trim());
       if (sathis.length < 2) throw new Error('At least two Khidmat Sathis are required.');
-      if (sathis.some((item) => !item.name)) throw new Error('Enter the name of every assigned Sathi.');
-      if (sathis.some((item) => !Number.isFinite(item.advance) || item.advance < 0)) throw new Error('Enter a valid non-negative advance for each Sathi.');
-      if (new Set(sathis.map((item) => item.name.toLocaleLowerCase())).size !== sathis.length) throw new Error('Each Sathi must have a different name.');
+      if (sathis.some((name) => !name)) throw new Error('Enter the name of every assigned Sathi.');
+      if (new Set(sathis.map((name) => name.toLocaleLowerCase())).size !== sathis.length) throw new Error('Each Sathi must have a different name.');
+      const sharedAdvance = Number(form.sharedAdvance || 0);
+      if (!Number.isFinite(sharedAdvance) || sharedAdvance < 0) throw new Error('Enter a valid non-negative shared advance.');
       if (editingDuty && editingDuty.transactions.length && (
         sathis.length !== editingDuty.sathis.length ||
-        sathis.some((item, index) => item.name !== editingDuty.sathis[index])
+        sathis.some((name, index) => name !== editingDuty.sathis[index])
       )) throw new Error('Sathi assignments cannot be changed after transactions begin. Keep the audit history intact.');
       const next = createKhidmatDuty({
         dayNumber: selectedDay,
         dutyDate: form.dutyDate,
-        label: form.label,
-        sathis: sathis.map((item) => item.name),
+        sathis,
         id: editingDuty?.id,
         createdAt: editingDuty?.createdAt,
       });
@@ -313,34 +282,28 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
         next.status = editingDuty.status;
         next.reopenHistory = editingDuty.reopenHistory;
       }
-      let recordedAdvances = 0;
-      if (!editingDuty?.transactions?.length) {
-        const issuedAt = dutyDateTimeDefault(next.dutyDate);
-        sathis.forEach((item) => {
-          if (item.advance > 0) {
-            const transaction = recordKhidmatTransaction(next, {
-              type: 'advance',
-              amount: item.advance,
-              description: `Initial advance · ${item.name}`,
-              paidBy: 'Coordinator',
-              counterparty: item.name,
-              recordedBy: 'Coordinator',
-              paymentMethod: 'Cash',
-              occurredAt: issuedAt,
-              timezone: getLocalTimezone(),
-            });
-            next.transactions = transaction.transactions;
-            next.status = transaction.status;
-            recordedAdvances += 1;
-          }
+      let recordedAdvance = false;
+      if (!editingDuty?.transactions?.length && sharedAdvance > 0) {
+        const transaction = recordKhidmatTransaction(next, {
+          type: 'advance',
+          amount: sharedAdvance,
+          description: 'Initial shared advance',
+          paidBy: 'Common fund',
+          counterparty: sathis.join(' & '),
+          paymentMethod: 'Cash',
+          occurredAt: dutyDateTimeDefault(next.dutyDate),
+          timezone: getLocalTimezone(),
         });
+        next.transactions = transaction.transactions;
+        next.status = transaction.status;
+        recordedAdvance = true;
       }
       if (!updateDutyById(next.id, next)) return;
       setActiveDutyId(next.id);
       setModal('');
       ping(
-        recordedAdvances > 0
-          ? 'Khidmat Sathis assigned and initial advances recorded.'
+        recordedAdvance
+          ? 'Khidmat Sathis assigned and shared advance recorded.'
           : editingDuty
             ? 'Khidmat assignment updated.'
             : 'New Khidmat duty assigned.',
@@ -477,7 +440,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
     <div className="page">
       <label>JAMATH JOURNEY · KHIDMAT</label>
       <h1>Khidmat Hisab</h1>
-      <p>Assign duties, track shared cash, void mistakes safely, and archive settled hisab into History.</p>
+      <p>Assign Sathis with one shared balance, track purchases and returns, and archive settled hisab into History.</p>
     </div>
 
     {summary.totalDuties > 0 && (
@@ -524,7 +487,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
             className={item.id === duty?.id ? 'active' : ''}
             onClick={() => setActiveDutyId(item.id)}
           >
-            {item.label || `Duty ${idx + 1}`} · {item.sathis[0]}
+            #{idx + 1} · {item.sathis[0]}
           </button>
         ))}
       </div>
@@ -541,8 +504,8 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
         <h2>{daySettledDuties.length > 0 ? 'Assign new Khidmat' : "Assign today's Khidmat Sathis"}</h2>
         <p>
           {daySettledDuties.length > 0
-            ? `Previous Day ${String(selectedDay).padStart(2, '0')} Khidmat is settled and archived below. Assign a fresh team for the next shift or round.`
-            : `Assign at least two Sathis for Day ${String(selectedDay).padStart(2, '0')}. Add more Sathis, an optional shift name, and initial advances.`}
+            ? `Previous Day ${String(selectedDay).padStart(2, '0')} Khidmat is settled and archived below. Assign Sathis with a fresh shared advance.`
+            : `Assign at least two Sathis for Day ${String(selectedDay).padStart(2, '0')} with one shared cash balance.`}
         </p>
         <button className="primary" onClick={() => openAssign(null)}><Plus size={16}/> {daySettledDuties.length > 0 ? 'Assign new Khidmat' : 'Assign Sathis'}</button>
       </section>
@@ -551,7 +514,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
         <section className="panel kh-duty-card">
           <div className="kh-duty-heading">
             <div className="kh-duty-title">
-              <label>DAY {String(selectedDay).padStart(2, '0')} · {duty.label ? duty.label.toUpperCase() : 'SHARED DUTY'}</label>
+              <label>DAY {String(selectedDay).padStart(2, '0')} · SHARED DUTY</label>
               <h2>{duty.sathis.join(' · ')}</h2>
               <small>{formattedDutyDate}</small>
             </div>
@@ -571,9 +534,8 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
             </div>
           </div>
           {balance.reimbursementDue > 0.009 && <div className="kh-reimbursement"><span>Personal expenses awaiting reimbursement</span><b>{money(balance.reimbursementDue)}</b></div>}
-          <SathiBreakdown duty={duty}/>
           <div className="kh-actions">
-            <button className="kh-action give" disabled={Boolean(duty.completedAt)} onClick={() => openTransaction('advance')}><HandCoins/><span>Give advance</span><small>{duty.completedAt ? 'Duty completed' : 'Initial or additional'}</small></button>
+            <button className="kh-action give" disabled={Boolean(duty.completedAt)} onClick={() => openTransaction('advance')}><HandCoins/><span>Give advance</span><small>{duty.completedAt ? 'Duty completed' : 'Add to shared cash'}</small></button>
             <button className="kh-action use" onClick={() => openTransaction('expense')}><ReceiptIndianRupee/><span>Record used</span><small>Purchase and receipt</small></button>
             <button className="kh-action return" disabled={balance.cashWithSathis <= 0.009} onClick={() => openTransaction('return')}><ArrowUpRight/><span>Record return</span><small>{balance.cashWithSathis > 0.009 ? 'Cash received back' : 'No cash pending'}</small></button>
             <button className="kh-action reimburse" disabled={balance.reimbursementDue <= 0.009} onClick={() => openTransaction('reimbursement')}><RotateCcw/><span>Reimburse</span><small>{balance.reimbursementDue > 0.009 ? 'Personal spending' : 'None due'}</small></button>
@@ -611,9 +573,8 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
                 <i className={transaction.type}><Icon size={17}/></i>
                 <div className="kh-transaction-copy">
                   <b>{transaction.description}{isVoid && <span className="kh-void-tag">Void</span>}</b>
-                  <small>{typeLabels[transaction.type]} · {formatKhidmatDateTime(transaction)} · {transaction.paidBy || duty.sathis.join(' & ')}</small>
-                  {transaction.type === 'expense' && <small>{transaction.category} · {transaction.expenseSource === 'advance' ? 'Shared advance' : 'Personal money'}</small>}
-                  {transaction.counterparty && <small>Counterparty: {transaction.counterparty}</small>}
+                  <small>{typeLabels[transaction.type]} · {formatKhidmatDateTime(transaction)}{transaction.paymentMethod ? ` · ${transaction.paymentMethod}` : ''}</small>
+                  {transaction.type === 'expense' && <small>{transaction.category} · {transaction.expenseSource === 'advance' ? 'Shared cash' : 'Personal money'}</small>}
                   {transaction.notes && <small>Note: {transaction.notes}</small>}
                   {isVoid && <small className="kh-void-note">Voided {formatDisplayDateTime(transaction.voidedAt, transaction.voidTimezone)}{transaction.voidReason ? ` · "${transaction.voidReason}"` : ''}</small>}
                   <div className="kh-tx-actions">
@@ -649,7 +610,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
           </div>
           <div className="search kh-history-search">
             <Search size={15}/>
-            <input placeholder="Search Sathi, shift, or item" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)}/>
+            <input placeholder="Search Sathi or item" value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)}/>
           </div>
         </div>
         {!filteredHistory.length ? (
@@ -664,9 +625,11 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
                 <article className="kh-archive-card" key={item.id}>
                   <button type="button" className="kh-archive-summary" aria-expanded={expanded} onClick={() => setExpandedHistoryId(expanded ? '' : item.id)}>
                     <div>
-                      <small>DAY {String(item.dayNumber).padStart(2, '0')}{item.label ? ` · ${item.label.toUpperCase()}` : ''} · {formatDisplayDate(item.dutyDate) || item.dutyDate}</small>
+                      <small>DAY {String(item.dayNumber).padStart(2, '0')} · {formatDisplayDate(item.dutyDate) || item.dutyDate}</small>
                       <b>{item.sathis.join(' · ')}</b>
-                      <span>Given {money(b.given)} · Used {money(b.used)} · Returned {money(b.returned)}</span>
+                      <span className="kh-archive-totals">
+                        <span>Given {money(b.given)}</span> · <span>Used {money(b.used)}</span> · <span>Returned {money(b.returned)}</span>
+                      </span>
                     </div>
                     <div className="kh-archive-side">
                       <span className="kh-status done">Settled</span>
@@ -680,7 +643,6 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
                         Verified by {item.settlement?.verifiedBy || 'Ameer'} · {formatDisplayDateTime(item.settlement?.verifiedAt, item.settlement?.timezone)}
                       </div>
                       {item.settlement?.notes && <small className="kh-archive-note">Note: {item.settlement.notes}</small>}
-                      <SathiBreakdown duty={item}/>
                       <div className="kh-archive-tx">
                         {!txList.length ? (
                           <small className="kh-muted">No transactions recorded (settled at ₹0).</small>
@@ -690,7 +652,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
                             <div className={`kh-archive-tx-row ${isVoid ? 'is-void' : ''}`} key={tx.id}>
                               <div>
                                 <b>{tx.description}{isVoid && <span className="kh-void-tag">Void</span>}</b>
-                                <small>{typeLabels[tx.type]} · {formatKhidmatDateTime(tx)}{tx.paidBy ? ` · ${tx.paidBy}` : ''}</small>
+                                <small>{typeLabels[tx.type]} · {formatKhidmatDateTime(tx)}{tx.category ? ` · ${tx.category}` : ''}</small>
                                 {tx.receiptId && <button type="button" className="kh-receipt-link" onClick={() => previewReceipt(tx)}><ImagePlus size={12}/> View receipt</button>}
                               </div>
                               <strong>{money(tx.amount)}</strong>
@@ -716,25 +678,30 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
       <section className="modal kh-modal">
         <header><div><small>JAMATH HISAB · DAY {String(selectedDay).padStart(2, '0')}</small><h2>{modal === 'assign' ? (form.editingId ? 'Edit Khidmat Sathis' : 'Assign Khidmat Sathis') : typeTitles[modal]}</h2></div><button className="icon" aria-label="Close" onClick={() => setModal('')}><X/></button></header>
         {modal === 'assign' ? <div className="formgrid">
+          {(form.sathis || []).map((name, index) => (
+            <div className="kh-sathi-assignment kh-span-full" key={index}>
+              <Field label={`Khidmat Sathi ${index + 1}`}>
+                <input
+                  value={name}
+                  onChange={(event) => setForm({ ...form, sathis: form.sathis.map((item, i) => i === index ? event.target.value : item) })}
+                  placeholder="Enter Sathi name"
+                />
+              </Field>
+              {index >= 2 && <button type="button" className="link" onClick={() => setForm({ ...form, sathis: form.sathis.filter((_, i) => i !== index) })}>Remove Sathi</button>}
+            </div>
+          ))}
           <div className="kh-span-full">
-            <Field label="Shift / duty label (optional)">
-              <input value={form.label || ''} onChange={(event) => setForm({ ...form, label: event.target.value })} placeholder="e.g. Morning, Lunch, Dinner"/>
-            </Field>
-            <div className="kh-chips">
-              {shiftPresets.map((preset) => (
-                <button type="button" key={preset} className={form.label === preset ? 'active' : ''} onClick={() => setForm({ ...form, label: preset })}>{preset}</button>
-              ))}
-            </div>
+            <button type="button" className="secondary wide" onClick={() => setForm({ ...form, sathis: [...(form.sathis || []), ''] })}><Plus size={16}/> Add another Sathi</button>
           </div>
-          {(form.sathis || []).map((sathi, index) => <div className="kh-sathi-assignment kh-span-full" key={index}>
-            <div className="kh-sathi-row">
-              <Field label={`Khidmat Sathi ${index + 1}`}><input value={sathi.name} onChange={(event) => setForm({ ...form, sathis: form.sathis.map((item, i) => i === index ? { ...item, name: event.target.value } : item) })} placeholder="Enter Sathi name"/></Field>
-              <Field label="Initial advance (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={sathi.advance} onChange={(event) => setForm({ ...form, sathis: form.sathis.map((item, i) => i === index ? { ...item, advance: event.target.value } : item) })} placeholder="0"/></Field>
+          {!duties.find((item) => item.id === form.editingId)?.transactions?.length && (
+            <div className="kh-span-full">
+              <Field label="Shared advance (₹)">
+                <input type="number" min="0" step="0.01" inputMode="decimal" value={form.sharedAdvance} onChange={(event) => setForm({ ...form, sharedAdvance: event.target.value })} placeholder="0"/>
+              </Field>
+              <small className="kh-field-hint">Given together to the Khidmat Sathis as one shared cash balance.</small>
             </div>
-            {index >= 2 && <button type="button" className="link" onClick={() => setForm({ ...form, sathis: form.sathis.filter((_, i) => i !== index) })}>Remove Sathi</button>}
-          </div>)}
-          <div className="kh-span-full kh-assign-row-actions">
-            <button type="button" className="secondary" onClick={() => setForm({ ...form, sathis: [...(form.sathis || []), { name: '', advance: '0' }] })}><Plus size={16}/> Add another Sathi</button>
+          )}
+          <div className="kh-span-full">
             <Field label="Khidmat duty date"><input type="date" value={form.dutyDate || ''} onChange={(event) => setForm({ ...form, dutyDate: event.target.value })}/></Field>
           </div>
         </div> : <div className="formgrid">
@@ -747,39 +714,34 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
               <div className="kh-chips"><button type="button" onClick={() => setForm({ ...form, amount: String(Math.round(balance.reimbursementDue * 100) / 100) })}>Reimburse full {money(balance.reimbursementDue)}</button></div>
             )}
           </div>
-          <Field label="Transaction date & time (phone time)"><input type="datetime-local" value={form.occurredAt || ''} onChange={(event) => setForm({ ...form, occurredAt: event.target.value })}/></Field>
           {modal === 'expense' && <>
-            <Field label="What was purchased?"><input value={form.description || ''} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="e.g. Vegetables and rice"/></Field>
-            <Field label="Category"><select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></Field>
-            <Field label="Paid by"><select value={form.paidBy} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}>{duty.sathis.map((name) => <option key={name}>{name}</option>)}</select></Field>
+            <div className="kh-span-full">
+              <Field label="What was purchased?"><input value={form.description || ''} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="e.g. Vegetables and rice"/></Field>
+            </div>
             <Field label="Paid using"><select value={form.expenseSource} onChange={(event) => setForm({ ...form, expenseSource: event.target.value })}><option value="advance">Shared Khidmat cash</option><option value="personal">Personal money</option></select></Field>
-          </>}
-          {modal === 'advance' && <>
-            <Field label="Received by Sathi"><select value={form.counterparty || duty.sathis[0]} onChange={(event) => setForm({ ...form, counterparty: event.target.value })}>{duty.sathis.map((name) => <option key={name}>{name}</option>)}<option value={duty.sathis.join(' & ')}>Shared ({duty.sathis.join(' & ')})</option></select></Field>
-            <Field label="Given by"><input value={form.paidBy || ''} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}/></Field>
-          </>}
-          {modal === 'return' && <>
-            <Field label="Returned by">
-              <input list="kh-return-sathis" value={form.paidBy || ''} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}/>
-              <datalist id="kh-return-sathis">{duty.sathis.map((name) => <option key={name} value={name}/>)}</datalist>
-            </Field>
-          </>}
-          {modal === 'reimbursement' && <>
-            <Field label="Paid by"><input value={form.paidBy || ''} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}/></Field>
-            <Field label="Received by"><select value={form.counterparty || duty.sathis[0]} onChange={(event) => setForm({ ...form, counterparty: event.target.value })}>{duty.sathis.map((name) => <option key={name}>{name}</option>)}</select></Field>
+            <Field label="Category"><select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{categories.map((category) => <option key={category}>{category}</option>)}</select></Field>
           </>}
           <Field label="Payment method"><select value={form.paymentMethod} onChange={(event) => setForm({ ...form, paymentMethod: event.target.value })}>{methodOptions.map((method) => <option key={method}>{method}</option>)}</select></Field>
-          {(modal === 'advance' || modal === 'return') && <Field label="Description (optional)"><input value={form.description || ''} onChange={(event) => setForm({ ...form, description: event.target.value })}/></Field>}
-          {modal === 'expense' && (
-            <Field label="Receipt photo (optional)">
-              <input type="file" accept="image/*" capture="environment" onChange={(event) => setReceiptFile(event.target.files?.[0] || null)}/>
-              <small className="kh-file-note">
-                <Camera size={13}/> {receiptFile ? `${receiptFile.name}` : 'JPG, PNG or WebP · max 3 MB'}
-                {receiptFile && <button type="button" className="kh-date-link" onClick={() => setReceiptFile(null)}>Clear</button>}
-              </small>
-            </Field>
+          <Field label="Date & time"><input type="datetime-local" value={form.occurredAt || ''} onChange={(event) => setForm({ ...form, occurredAt: event.target.value })}/></Field>
+          {(modal === 'advance' || modal === 'return') && (
+            <div className="kh-span-full">
+              <Field label="Description (optional)"><input value={form.description || ''} onChange={(event) => setForm({ ...form, description: event.target.value })}/></Field>
+            </div>
           )}
-          <Field label="Notes (optional)"><input value={form.notes || ''} onChange={(event) => setForm({ ...form, notes: event.target.value })}/></Field>
+          {modal === 'expense' && <>
+            <div className="kh-span-full">
+              <Field label="Receipt photo (optional)">
+                <input type="file" accept="image/*" capture="environment" onChange={(event) => setReceiptFile(event.target.files?.[0] || null)}/>
+                <small className="kh-file-note">
+                  <Camera size={13}/> {receiptFile ? `${receiptFile.name}` : 'JPG, PNG or WebP · max 3 MB'}
+                  {receiptFile && <button type="button" className="kh-date-link" onClick={() => setReceiptFile(null)}>Clear</button>}
+                </small>
+              </Field>
+            </div>
+            <div className="kh-span-full">
+              <Field label="Notes (optional)"><input value={form.notes || ''} onChange={(event) => setForm({ ...form, notes: event.target.value })}/></Field>
+            </div>
+          </>}
         </div>}
         <div className="modalActions">
           <button className="secondary" onClick={() => setModal('')}>Cancel</button>

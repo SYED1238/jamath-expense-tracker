@@ -10,6 +10,7 @@ create table public.khidmat_duties (
   status text not null default 'assigned'
     check (status in ('assigned','in_progress','awaiting_hisab','submitted','partially_settled','settled')),
   completed_at timestamptz,
+  completed_timezone text,
   submitted_at timestamptz,
   created_by uuid references auth.users(id),
   created_at timestamptz not null default now(),
@@ -463,3 +464,40 @@ grant execute on function public.create_khidmat_duty(uuid, integer, date, text, 
 grant execute on function public.record_khidmat_transaction(uuid, text, numeric, text, text, text, text, text, timestamptz, text, timestamptz, text, text, text, text) to authenticated;
 grant execute on function public.submit_khidmat_hisab(uuid, timestamptz, text) to authenticated;
 grant execute on function public.verify_khidmat_settlement(uuid, timestamptz, text) to authenticated;
+
+
+create or replace function public.complete_khidmat_duty(
+  p_duty_id uuid,
+  p_completed_at timestamptz,
+  p_completed_timezone text
+)
+returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_duty public.khidmat_duties%rowtype;
+begin
+  select * into v_duty
+  from public.khidmat_duties
+  where id = p_duty_id
+  for update;
+  if not found then raise exception 'Khidmat duty was not found or is not accessible.'; end if;
+  if v_duty.status = 'settled' then raise exception 'This Khidmat duty is already settled.'; end if;
+  if p_completed_at is null or nullif(trim(p_completed_timezone), '') is null then
+    raise exception 'Completion phone time and timezone are required.';
+  end if;
+
+  update public.khidmat_duties
+  set completed_at = p_completed_at,
+      completed_timezone = p_completed_timezone,
+      status = 'awaiting_hisab',
+      submitted_at = null
+  where id = p_duty_id;
+
+  return p_duty_id;
+end;
+$$;
+
+revoke all on function public.complete_khidmat_duty(uuid, timestamptz, text) from public, anon;
+grant execute on function public.complete_khidmat_duty(uuid, timestamptz, text) to authenticated;

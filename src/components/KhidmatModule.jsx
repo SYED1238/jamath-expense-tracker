@@ -253,8 +253,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         {!allTransactions.length ? <div className="empty"><Receipt/><p>No Khidmat transactions recorded yet.</p></div> :
           [...allTransactions].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).map((transaction) => {
             const Icon = iconFor[transaction.type] || Clock3;
-            const amountPrefix = transaction.type === 'advance' ? '+' :
-              transaction.type === 'return' || transaction.type === 'reimbursement' ? '−' : '−';
+            const amountPrefix = transaction.type === 'advance' || transaction.type === 'reimbursement' ? '+' : '−';
             return <div className="kh-transaction" key={transaction.id}>
               <i className={transaction.type}><Icon size={17}/></i>
               <div className="kh-transaction-copy">

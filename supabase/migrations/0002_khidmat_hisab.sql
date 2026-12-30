@@ -112,7 +112,8 @@ create unique index khidmat_duty_sathi_name_unique
 create or replace function public.enforce_two_khidmat_sathis()
 returns trigger
 language plpgsql
-set search_path = public
+security definer
+set search_path = pg_catalog, public
 as $$
 declare
   target_duty_id uuid;
@@ -240,7 +241,7 @@ begin
      or p_device_recorded_at is null or nullif(trim(p_device_timezone), '') is null then
     raise exception 'Event and device timestamps with timezones are required.';
   end if;
-  if p_transaction_type = 'expense' and p_expense_source not in ('shared_advance','personal') then
+  if p_transaction_type = 'expense' and (p_expense_source is null or p_expense_source not in ('shared_advance','personal')) then
     raise exception 'Expense source must be shared_advance or personal.';
   end if;
   if p_transaction_type <> 'expense' and p_expense_source is not null then
@@ -447,3 +448,18 @@ begin
   return v_settlement_id;
 end;
 $$;
+
+
+-- Keep the RPC entry points unavailable to anonymous visitors.
+-- Authenticated execution still depends on the journey membership RLS policies
+-- that must be installed before the app switches from local mode to cloud mode.
+revoke all on function public.create_khidmat_duty(uuid, integer, date, text, text) from public, anon;
+revoke all on function public.record_khidmat_transaction(uuid, text, numeric, text, text, text, text, text, timestamptz, text, timestamptz, text, text, text, text) from public, anon;
+revoke all on function public.submit_khidmat_hisab(uuid, timestamptz, text) from public, anon;
+revoke all on function public.verify_khidmat_settlement(uuid, timestamptz, text) from public, anon;
+revoke all on function public.enforce_two_khidmat_sathis() from public, anon, authenticated;
+
+grant execute on function public.create_khidmat_duty(uuid, integer, date, text, text) to authenticated;
+grant execute on function public.record_khidmat_transaction(uuid, text, numeric, text, text, text, text, text, timestamptz, text, timestamptz, text, text, text, text) to authenticated;
+grant execute on function public.submit_khidmat_hisab(uuid, timestamptz, text) to authenticated;
+grant execute on function public.verify_khidmat_settlement(uuid, timestamptz, text) to authenticated;

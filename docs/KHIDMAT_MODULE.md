@@ -32,3 +32,5 @@ The React module is offline/localStorage-first; small transaction records are ke
 
 ## Database RPC contract
 The migration includes invoker-security RPC functions for atomic duty creation, validated transaction insertion, late-submission invalidation, hisab submission and Ameer verification. Duty creation must call `create_khidmat_duty` rather than inserting the duty row and Sathi rows in separate HTTP requests, because the deferred database constraint checks that both Sathi assignments exist at commit. These functions still require authenticated membership/role RLS policies and grants before browser use; no anonymous/public policies are installed by this migration.
+
+- The Sathi-count trigger is a restricted security-definer invariant check; user-facing RPCs remain security-invoker and are granted only to authenticated users. Actual use still requires membership/role RLS policies.

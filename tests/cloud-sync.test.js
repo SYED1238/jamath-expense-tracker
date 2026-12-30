@@ -3,10 +3,16 @@ import assert from 'node:assert/strict';
 import {
   buildAppStateFromCloud,
   diffKhidmatDuties,
+  getUserUniqueId,
   isUuid,
   mapExpenseSourceFromDb,
   mapExpenseSourceToDb,
+  normalizeUniqueId,
+  pinToAuthPassword,
   sanitizeCsvCell,
+  uniqueIdToAuthEmail,
+  validatePin,
+  validateUniqueId,
 } from '../src/lib/cloudSync.js';
 
 test('sanitizeCsvCell neutralizes formula injection and escapes quotes', () => {
@@ -36,7 +42,7 @@ test('isUuid validates Postgres UUID strings strictly', () => {
 
 test('buildAppStateFromCloud maps journeys, ledger entries, daily closings, and multi-duty Khidmat', () => {
   const state = buildAppStateFromCloud({
-    journey: { id: 'j1', name: 'Ramadan Jamath', start_date: '2026-12-30', default_headcount: 20 },
+    journey: { id: 'j1', name: 'Ramadan Jamath', start_date: '2026-12-30', duration_days: 120, default_headcount: 20 },
     ledgerEntries: [
       { id: 'c1', entry_kind: 'contribution', contributor_name: 'Bilal', amount: 10000, payment_method: 'UPI', occurred_at: '2026-12-30T05:00:00Z', status: 'recorded', created_at: '2026-12-30T05:00:00Z' },
       { id: 'c-void', entry_kind: 'contribution', contributor_name: 'Void', amount: 500, status: 'void', occurred_at: '2026-12-30T05:00:00Z' },
@@ -66,6 +72,7 @@ test('buildAppStateFromCloud maps journeys, ledger entries, daily closings, and 
   });
 
   assert.equal(state.journeyName, 'Ramadan Jamath');
+  assert.equal(state.durationDays, 120);
   assert.equal(state.travellers, 20);
   assert.equal(state.contributions.length, 1);
   assert.equal(state.expenses.length, 1);
@@ -125,3 +132,38 @@ test('diffKhidmatDuties detects create, delete, tx, void, reopen, complete, subm
   const reopened = diffKhidmatDuties([lifecycle], [{ ...base, reopenHistory: [{ at: '2026-12-30T13:00:00Z', reason: 'Fix' }] }]);
   assert.equal(reopened[0].kind, 'reopen_duty');
 });
+
+test('Unique ID normalization and validation enforce safe login handles', () => {
+  assert.equal(normalizeUniqueId('  Syed_01 '), 'syed_01');
+  assert.equal(validateUniqueId('Syed-123'), 'syed-123');
+  assert.equal(validateUniqueId('a.b'), 'a.b');
+  assert.equal(validateUniqueId('ab1'), 'ab1');
+  assert.throws(() => validateUniqueId(''));
+  assert.throws(() => validateUniqueId('ab'));
+  assert.throws(() => validateUniqueId('a'.repeat(25)));
+  assert.throws(() => validateUniqueId('.syed'));
+  assert.throws(() => validateUniqueId('syed.'));
+  assert.throws(() => validateUniqueId('syed..1'));
+  assert.throws(() => validateUniqueId('syed 123'));
+  assert.throws(() => validateUniqueId('syed@gmail.com'));
+});
+
+test('4-digit PIN validation and Supabase Auth mapping satisfy auth constraints', () => {
+  assert.equal(validatePin('0007'), '0007');
+  assert.equal(validatePin('9421'), '9421');
+  assert.throws(() => validatePin('123'));
+  assert.throws(() => validatePin('12345'));
+  assert.throws(() => validatePin('12a4'));
+  assert.throws(() => validatePin(''));
+
+  assert.equal(uniqueIdToAuthEmail('Syed_01'), 'syed_01@jamathhisab.app');
+  const pw1 = pinToAuthPassword('syed_01', '1234');
+  const pw2 = pinToAuthPassword('other', '1234');
+  assert.ok(pw1.length >= 6);
+  assert.notEqual(pw1, pw2);
+
+  assert.equal(getUserUniqueId({ user_metadata: { unique_id: 'Syed_01' }, email: 'syed_01@jamathhisab.app' }), 'syed_01');
+  assert.equal(getUserUniqueId({ email: 'ameer.7@jamathhisab.app' }), 'ameer.7');
+  assert.equal(getUserUniqueId({ email: 'legacy@example.com' }), 'legacy@example.com');
+});
+

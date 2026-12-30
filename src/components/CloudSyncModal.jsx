@@ -1,18 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Cloud, CloudOff, Copy, KeyRound, LogOut, RefreshCw, ShieldCheck, Upload, Users, X,
+  CloudOff, Copy, KeyRound, LogOut, RefreshCw, ShieldCheck, Upload, Users, X,
 } from 'lucide-react';
 import { supabaseConfigured } from '../lib/supabase.js';
+import DurationPicker from './DurationPicker.jsx';
+import { defaultJourneyName, localDateString, normalizeDurationDays } from '../lib/accounting.js';
 import {
   createCloudJourney,
+  getUserUniqueId,
   joinCloudJourney,
   listJourneyMembers,
   listMyJourneys,
   migrateLocalDataToCloud,
   regenerateInviteCode,
-  signInWithEmail,
   signOutUser,
-  signUpWithEmail,
   updateMemberRole,
 } from '../lib/cloudSync.js';
 
@@ -28,20 +29,29 @@ export default function CloudSyncModal({
   onRefresh,
   onSignedOut,
   onNotify,
+  requirePinConfirm,
 }) {
-  const [authMode, setAuthMode] = useState('signin');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
+  const initialDuration = normalizeDurationDays(localData?.durationDays);
   const [journeys, setJourneys] = useState([]);
   const [members, setMembers] = useState([]);
   const [inviteCodeInput, setInviteCodeInput] = useState('');
-  const [newJourneyName, setNewJourneyName] = useState(localData?.journeyName || '40-Day Jamath Journey');
+  const [newDurationDays, setNewDurationDays] = useState(initialDuration);
+  const [newStartDate, setNewStartDate] = useState(localData?.startDate || localDateString());
+  const [newJourneyName, setNewJourneyName] = useState(localData?.journeyName || defaultJourneyName(initialDuration));
+  const [nameTouched, setNameTouched] = useState(false);
   const [uploadLocal, setUploadLocal] = useState(true);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
 
+  const handleDurationPick = (value) => {
+    setNewDurationDays(value);
+    if (!nameTouched && value !== '') {
+      setNewJourneyName(defaultJourneyName(value));
+    }
+  };
+
+  const accountUniqueId = getUserUniqueId(user);
   const localCounts = {
     contributions: (localData?.contributions || []).length,
     expenses: (localData?.expenses || []).length,
@@ -71,44 +81,26 @@ export default function CloudSyncModal({
     return () => { active = false; };
   }, [user, activeJourney?.id, activeJourney?.role]);
 
-  const handleAuth = async (event) => {
-    event.preventDefault();
+  const handleCreateJourney = async () => {
     setError('');
     setFeedback('');
-    if (!email.trim() || !password) {
-      setError('Enter your email and password.');
+    const parsedDays = Number(newDurationDays);
+    if (!Number.isInteger(parsedDays) || parsedDays < 1 || parsedDays > 365) {
+      setError('Enter a journey duration between 1 and 365 days.');
+      return;
+    }
+    if (!newStartDate) {
+      setError('Pick the Day 1 start date for your journey calendar.');
       return;
     }
     setBusy(true);
     try {
-      if (authMode === 'signin') {
-        await signInWithEmail(email, password);
-        setFeedback('Signed in. Choose or create a cloud journey below.');
-      } else {
-        const res = await signUpWithEmail(email, password, displayName);
-        if (!res.session) {
-          setFeedback('Account created. Check your email inbox to confirm your address before signing in (or disable Confirm email in Supabase Auth settings).');
-        } else {
-          setFeedback('Account created and signed in.');
-        }
-      }
-    } catch (err) {
-      setError(err.message || 'Authentication failed.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCreateJourney = async () => {
-    setError('');
-    setFeedback('');
-    setBusy(true);
-    try {
       const created = await createCloudJourney({
-        name: newJourneyName.trim() || '40-Day Jamath Journey',
-        startDate: localData?.startDate || null,
+        name: newJourneyName.trim() || defaultJourneyName(parsedDays),
+        startDate: newStartDate,
+        durationDays: parsedDays,
         travellers: localData?.travellers || 24,
-        displayName: user?.user_metadata?.display_name || user?.email?.split('@')[0] || 'Admin',
+        displayName: user?.user_metadata?.display_name || accountUniqueId || 'Admin',
       });
       if (uploadLocal && hasLocalRecords) {
         try {
@@ -135,14 +127,14 @@ export default function CloudSyncModal({
     setError('');
     setFeedback('');
     if (!inviteCodeInput.trim()) {
-      setError('Enter the 8-character invite code.');
+      setError('Enter the invite code.');
       return;
     }
     setBusy(true);
     try {
       const joined = await joinCloudJourney({
         inviteCode: inviteCodeInput.trim(),
-        displayName: user?.user_metadata?.display_name || user?.email?.split('@')[0] || 'Member',
+        displayName: user?.user_metadata?.display_name || accountUniqueId || 'Member',
       });
       setInviteCodeInput('');
       onNotify?.(`Joined ${joined.name}.`);
@@ -165,7 +157,7 @@ export default function CloudSyncModal({
     }
   };
 
-  const handleRegenCode = async () => {
+  const runRegenCode = async () => {
     if (!activeJourney?.id) return;
     setBusy(true);
     setError('');
@@ -180,7 +172,21 @@ export default function CloudSyncModal({
     }
   };
 
-  const handleRoleChange = async (memberId, role) => {
+  const handleRegenCode = () => {
+    if (!activeJourney?.id) return;
+    if (requirePinConfirm) {
+      requirePinConfirm({
+        title: 'Regenerate invite code?',
+        description: 'The current invite code will stop working immediately. Verify your Unique ID and 4-digit PIN to continue.',
+        confirmLabel: 'Regenerate code',
+        onConfirm: runRegenCode,
+      });
+    } else {
+      runRegenCode();
+    }
+  };
+
+  const runRoleChange = async (memberId, role) => {
     setError('');
     try {
       await updateMemberRole(memberId, role);
@@ -188,6 +194,20 @@ export default function CloudSyncModal({
       onNotify?.('Member role updated.');
     } catch (err) {
       setError(err.message || 'Could not update role.');
+    }
+  };
+
+  const handleRoleChange = (member, role) => {
+    if (role === member.role) return;
+    if (requirePinConfirm) {
+      requirePinConfirm({
+        title: 'Change member role?',
+        description: `Change ${member.display_name}'s role from ${member.role} to ${role}. Verify your Unique ID and 4-digit PIN to confirm.`,
+        confirmLabel: 'Update role',
+        onConfirm: () => runRoleChange(member.id, role),
+      });
+    } else {
+      runRoleChange(member.id, role);
     }
   };
 
@@ -210,7 +230,7 @@ export default function CloudSyncModal({
         <header>
           <div>
             <small>SUPABASE CLOUD SYNC</small>
-            <h2>{!supabaseConfigured ? 'Cloud not configured' : !user ? 'Sign in to sync' : activeJourney ? 'Cloud Sync Active' : 'Connect a journey'}</h2>
+            <h2>{!supabaseConfigured ? 'Cloud not configured' : activeJourney ? 'Cloud Sync Active' : 'Connect a journey'}</h2>
           </div>
           <button className="icon" aria-label="Close" onClick={close}><X /></button>
         </header>
@@ -225,49 +245,18 @@ export default function CloudSyncModal({
               </div>
             </div>
             <ol className="cloud-steps">
-              <li>Run <code>0001_initial_schema.sql</code>, <code>0002_khidmat_hisab.sql</code>, and <code>0003_activate_supabase.sql</code> in the Supabase SQL Editor.</li>
+              <li>Run <code>0001_initial_schema.sql</code>, <code>0002_khidmat_hisab.sql</code>, <code>0003_activate_supabase.sql</code>, and <code>0004_journey_duration.sql</code> in the Supabase SQL Editor.</li>
+              <li>Disable <b>Confirm email</b> in Supabase Authentication → Providers → Email.</li>
               <li>Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> in your hosting environment (and local <code>.env</code>).</li>
-              <li>Redeploy / rebuild the app, then return here to sign in and upload your local records.</li>
+              <li>Redeploy / rebuild the app to enable compulsory Unique ID + PIN accounts.</li>
             </ol>
           </div>
-        ) : !user ? (
-          <form className="cloud-body" onSubmit={handleAuth}>
-            <div className="kh-segmented" role="tablist">
-              <button type="button" role="tab" aria-selected={authMode === 'signin'} className={authMode === 'signin' ? 'active' : ''} onClick={() => { setAuthMode('signin'); setError(''); }}>Sign in</button>
-              <button type="button" role="tab" aria-selected={authMode === 'signup'} className={authMode === 'signup' ? 'active' : ''} onClick={() => { setAuthMode('signup'); setError(''); }}>Create account</button>
-            </div>
-            {authMode === 'signup' && (
-              <label className="field">
-                <span>Your name</span>
-                <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="e.g. Ameer / Treasurer" />
-              </label>
-            )}
-            <label className="field">
-              <span>Email</span>
-              <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-            </label>
-            <label className="field">
-              <span>Password</span>
-              <input type="password" required minLength={6} autoComplete={authMode === 'signin' ? 'current-password' : 'new-password'} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 6 characters" />
-            </label>
-            <small className="kh-field-hint">
-              Authentication protects your ledger with strict Row Level Security. Local records on this device can be uploaded after signing in.
-            </small>
-            {error && <div className="cloud-alert err">{error}</div>}
-            {feedback && <div className="cloud-alert ok">{feedback}</div>}
-            <div className="modalActions">
-              <button type="button" className="secondary" onClick={close}>Stay local</button>
-              <button type="submit" className="primary" disabled={busy}>
-                <Cloud size={15} /> {busy ? 'Please wait…' : authMode === 'signin' ? 'Sign in' : 'Create account'}
-              </button>
-            </div>
-          </form>
         ) : (
           <div className="cloud-body">
             <div className="cloud-account-row">
               <div>
-                <b>{user.user_metadata?.display_name || user.email}</b>
-                <small>{user.email}</small>
+                <b>{user?.user_metadata?.display_name || accountUniqueId}</b>
+                <small>ID: @{accountUniqueId}</small>
               </div>
               <button type="button" className="secondary" disabled={busy} onClick={handleSignOut}>
                 <LogOut size={14} /> Sign out
@@ -315,7 +304,7 @@ export default function CloudSyncModal({
                       <select
                         value={m.role}
                         disabled={m.auth_user_id === user.id}
-                        onChange={(e) => handleRoleChange(m.id, e.target.value)}
+                        onChange={(e) => handleRoleChange(m, e.target.value)}
                       >
                         <option value="admin">Admin</option>
                         <option value="finance">Finance</option>
@@ -351,9 +340,20 @@ export default function CloudSyncModal({
 
             <div className="cloud-card">
               <div className="cloud-card-head"><Upload size={14} /> Start a new cloud journey</div>
+              <DurationPicker
+                durationDays={newDurationDays}
+                onDurationChange={handleDurationPick}
+                startDate={newStartDate}
+                onStartDateChange={setNewStartDate}
+                disabled={busy}
+                requireStartDate
+              />
               <label className="field">
                 <span>Journey name</span>
-                <input value={newJourneyName} onChange={(e) => setNewJourneyName(e.target.value)} />
+                <input
+                  value={newJourneyName}
+                  onChange={(e) => { setNameTouched(true); setNewJourneyName(e.target.value); }}
+                />
               </label>
               {hasLocalRecords && (
                 <label className="cloud-check">

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDownLeft, ArrowUpRight, Ban, Camera, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight,
   ChevronUp, Clock3, Copy, HandCoins, History, ImagePlus, Plus, ReceiptIndianRupee, RotateCcw,
@@ -96,8 +96,11 @@ function WorkflowStepper({ duty }) {
   );
 }
 
-export default function KhidmatModule({ duties = [], onSave, startDate = '', onOpenSettings = null }) {
-  const [selectedDay, setSelectedDay] = useState(() => getJourneyDayForDate(startDate, localDateString()));
+export default function KhidmatModule({ duties = [], onSave, startDate = '', durationDays = 40, onOpenSettings = null, requirePinConfirm = null }) {
+  const [selectedDay, setSelectedDay] = useState(() => getJourneyDayForDate(startDate, localDateString(), durationDays));
+  useEffect(() => {
+    setSelectedDay((d) => Math.min(Math.max(1, d), durationDays));
+  }, [durationDays]);
   const [activeDutyId, setActiveDutyId] = useState('');
   const [modal, setModal] = useState('');
   const [confirmState, setConfirmState] = useState(null);
@@ -273,6 +276,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
         sathis,
         id: editingDuty?.id,
         createdAt: editingDuty?.createdAt,
+        maxDays: durationDays,
       });
       if (editingDuty) {
         next.transactions = editingDuty.transactions;
@@ -298,16 +302,36 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
         next.status = transaction.status;
         recordedAdvance = true;
       }
-      if (!updateDutyById(next.id, next)) return;
-      setActiveDutyId(next.id);
-      setModal('');
-      ping(
-        recordedAdvance
-          ? 'Khidmat Sathis assigned and shared advance recorded.'
-          : editingDuty
-            ? 'Khidmat assignment updated.'
-            : 'New Khidmat duty assigned.',
-      );
+      const commitAssign = () => {
+        if (!updateDutyById(next.id, next)) return;
+        setActiveDutyId(next.id);
+        setModal('');
+        ping(
+          recordedAdvance
+            ? 'Khidmat Sathis assigned and shared advance recorded.'
+            : editingDuty
+              ? 'Khidmat assignment updated.'
+              : 'New Khidmat duty assigned.',
+        );
+      };
+      if (editingDuty && requirePinConfirm) {
+        const unchanged =
+          editingDuty.dutyDate === next.dutyDate &&
+          editingDuty.sathis.length === next.sathis.length &&
+          editingDuty.sathis.every((name, idx) => name === next.sathis[idx]);
+        if (unchanged) {
+          setModal('');
+          return;
+        }
+        requirePinConfirm({
+          title: 'Save Khidmat edits?',
+          description: `Update Day ${String(selectedDay).padStart(2, '0')} duty assignment (${next.sathis.join(', ')}). Verify your Unique ID and 4-digit PIN to save.`,
+          confirmLabel: 'Save changes',
+          onConfirm: commitAssign,
+        });
+      } else {
+        commitAssign();
+      }
     } catch (error) {
       ping(error.message || 'Could not assign Sathis.');
     }
@@ -339,11 +363,23 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
       setConfirmState(null);
       return;
     }
-    let ok = false;
+    const finishIfOk = (ok) => {
+      if (ok) {
+        setConfirmState(null);
+        setReasonInput('');
+      }
+    };
+    const guard = (meta, action) => {
+      if (requirePinConfirm) {
+        requirePinConfirm({ ...meta, onConfirm: action });
+      } else {
+        action();
+      }
+    };
     if (confirmState.type === 'complete') {
-      ok = applyAction(target, (item) => markKhidmatCompleted(item), 'Duty marked complete. Awaiting hisab.');
+      finishIfOk(applyAction(target, (item) => markKhidmatCompleted(item), 'Duty marked complete. Awaiting hisab.'));
     } else if (confirmState.type === 'settle') {
-      ok = applyAction(
+      const ok = applyAction(
         target,
         (item) => settleKhidmatDuty(item, { verifiedBy: verifiedByInput, notes: settleNotes }),
         'Duty settled & moved to History. You can assign a new Khidmat now.',
@@ -352,39 +388,73 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
         setActiveDutyId('');
         setExpandedHistoryId(target.id);
       }
+      finishIfOk(ok);
     } else if (confirmState.type === 'reopen') {
-      ok = applyAction(
-        target,
-        (item) => reopenKhidmatDuty(item, { reason: reasonInput }),
-        'Duty reopened and moved back to active.',
+      const reason = reasonInput;
+      guard(
+        {
+          title: 'Reopen this duty?',
+          description: `Reopen Day ${String(target.dayNumber).padStart(2, '0')} (${target.sathis.join(', ')}). Verify your Unique ID and 4-digit PIN to confirm.`,
+          confirmLabel: 'Reopen duty',
+        },
+        () => {
+          const ok = applyAction(
+            target,
+            (item) => reopenKhidmatDuty(item, { reason }),
+            'Duty reopened and moved back to active.',
+          );
+          if (ok) {
+            setSelectedDay(target.dayNumber);
+            setActiveDutyId(target.id);
+            setExpandedHistoryId('');
+          }
+          finishIfOk(ok);
+        },
       );
-      if (ok) {
-        setSelectedDay(target.dayNumber);
-        setActiveDutyId(target.id);
-        setExpandedHistoryId('');
-      }
     } else if (confirmState.type === 'delete') {
-      if (!canDeleteKhidmatDuty(target)) {
-        ping('Only an open duty with zero transactions can be deleted.');
-      } else if (onSave(duties.filter((item) => item.id !== target.id)) !== false) {
-        if (activeDutyId === target.id) setActiveDutyId('');
-        ping('Empty Khidmat duty removed.');
-        ok = true;
-      }
-    } else if (confirmState.type === 'voidTx') {
-      ok = applyAction(
-        target,
-        (item) => voidKhidmatTransaction(item, confirmState.txId, { reason: reasonInput }),
-        'Transaction voided.',
+      guard(
+        {
+          title: 'Delete empty duty?',
+          description: `Remove ${target.sathis.join(', ')} from Day ${String(target.dayNumber).padStart(2, '0')}. Verify your Unique ID and 4-digit PIN to delete.`,
+          confirmLabel: 'Delete duty',
+          danger: true,
+        },
+        () => {
+          if (!canDeleteKhidmatDuty(target)) {
+            ping('Only an open duty with zero transactions can be deleted.');
+            return;
+          }
+          if (onSave(duties.filter((item) => item.id !== target.id)) !== false) {
+            if (activeDutyId === target.id) setActiveDutyId('');
+            ping('Empty Khidmat duty removed.');
+            finishIfOk(true);
+          }
+        },
       );
-    }
-    if (ok) {
-      setConfirmState(null);
-      setReasonInput('');
+    } else if (confirmState.type === 'voidTx') {
+      const txId = confirmState.txId;
+      const txLabel = confirmState.txLabel || 'this transaction';
+      const txAmount = money(confirmState.txAmount || 0);
+      const reason = reasonInput;
+      guard(
+        {
+          title: 'Void transaction?',
+          description: `Void "${txLabel}" (${txAmount}). Verify your Unique ID and 4-digit PIN to confirm.`,
+          confirmLabel: 'Void entry',
+          danger: true,
+        },
+        () => {
+          finishIfOk(applyAction(
+            target,
+            (item) => voidKhidmatTransaction(item, txId, { reason }),
+            'Transaction voided.',
+          ));
+        },
+      );
     }
   };
 
-  const openDays = Array.from({ length: 40 }, (_, index) => index + 1);
+  const openDays = Array.from({ length: durationDays }, (_, index) => index + 1);
   const lastReopen = duty?.reopenHistory?.[duty.reopenHistory.length - 1] || null;
   const confirmTarget = confirmState ? duties.find((item) => item.id === confirmState.dutyId) : null;
   const confirmMeta = confirmState && confirmTarget ? {
@@ -461,7 +531,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '', onO
           <select value={selectedDay} onChange={(event) => { setSelectedDay(Number(event.target.value)); setActiveDutyId(''); }}>
             {openDays.map((number) => <option key={number} value={number}>{dayOptionLabel(number)}</option>)}
           </select>
-          <button type="button" className="kh-step-btn" aria-label="Next day" disabled={selectedDay >= 40} onClick={() => { setSelectedDay((d) => Math.min(40, d + 1)); setActiveDutyId(''); }}>
+          <button type="button" className="kh-step-btn" aria-label="Next day" disabled={selectedDay >= durationDays} onClick={() => { setSelectedDay((d) => Math.min(durationDays, d + 1)); setActiveDutyId(''); }}>
             <ChevronRight size={16}/>
           </button>
         </div>

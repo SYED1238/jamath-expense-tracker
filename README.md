@@ -23,10 +23,11 @@ npm run build
 Supabase project: `pvaxjctpyfwgmraecwia`. The `.env.example` includes the project URL and publishable key. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in your local `.env` and hosting environment (Vercel/Netlify/Cloudflare Pages) and redeploy.
 
 To activate cloud sync, auth, invite codes, and Realtime updates:
-1. In the Supabase SQL Editor, run `supabase/migrations/0001_initial_schema.sql`, `0002_khidmat_hisab.sql`, and `0003_activate_supabase.sql` in order.
-2. Open the app, tap the **Local** status pill in the header (or **Journey settings → Connect Supabase cloud**), create an account or sign in.
-3. Create a cloud journey (optionally checking **Upload existing local records** to migrate your device data) or join an existing journey with its 8-character invite code.
-4. New members join as read-only **Viewers**; an **Admin** can promote trusted members to **Finance** or **Admin** from the Cloud Sync dialog.
+1. In the Supabase SQL Editor, run `supabase/migrations/0001_initial_schema.sql`, `0002_khidmat_hisab.sql`, `0003_activate_supabase.sql`, and `0004_journey_duration.sql` in order.
+2. In **Supabase Dashboard → Authentication → Sign In / Providers → Email**, turn **Confirm email** **OFF** (required because accounts use a **Unique ID + 4-digit numeric PIN** mapped internally to Supabase Auth with no email inbox).
+3. Open the app, create an account (Unique ID + 4-digit PIN) or sign in. The session stays signed in on the phone, and changing, voiding, deleting, reopening, or restoring records asks for your Unique ID and 4-digit PIN again (verified live against Supabase Auth). Note: a 4-digit PIN has limited entropy (10,000 combos) and has no self-service email reset.
+4. Create a cloud journey — pick **3 days**, **40 days**, **4 months (120 days)**, or **Custom (1–365 days)** plus a **Start date** (optionally checking **Upload existing local records**) — or join an existing journey with its 12-character invite code.
+5. New members join as read-only **Viewers**; an **Admin** can promote trusted members to **Finance** or **Admin** from the Cloud Sync dialog.
 
 Receipt photos stay in local IndexedDB (max 3 MB per image) and are not yet uploaded to Supabase Storage. Never place `sb_secret_` or service-role keys in browser code, `VITE_*` variables or Git. Rotate any secret shared in chat.
 

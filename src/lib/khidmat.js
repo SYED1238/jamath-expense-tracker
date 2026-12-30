@@ -69,7 +69,7 @@ export function formatDisplayDateTime(isoString, timezone = 'Asia/Kolkata') {
   }).format(date);
 }
 
-export function getJourneyDayForDate(startDate, targetDate) {
+export function getJourneyDayForDate(startDate, targetDate, maxDays = 40) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || '') || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate || '')) {
     return 1;
   }
@@ -83,8 +83,9 @@ export function getJourneyDayForDate(startDate, targetDate) {
   ) {
     return 1;
   }
+  const limit = Number.isInteger(Number(maxDays)) && Number(maxDays) >= 1 ? Number(maxDays) : 40;
   const diffDays = Math.round((target.getTime() - start.getTime()) / 86400000) + 1;
-  if (diffDays < 1 || diffDays > 40) return 1;
+  if (diffDays < 1 || diffDays > limit) return 1;
   return diffDays;
 }
 
@@ -101,12 +102,14 @@ export function createKhidmatDuty({
   id = makeId(),
   createdAt = new Date().toISOString(),
   timezone = getLocalTimezone(),
+  maxDays = 365,
 }) {
   const day = Number(dayNumber);
+  const limit = Number.isInteger(Number(maxDays)) && Number(maxDays) >= 1 ? Number(maxDays) : 365;
   const sathis = Array.isArray(assignedSathis)
     ? assignedSathis.map((name) => String(name || '').trim())
     : [String(sathiOne || '').trim(), String(sathiTwo || '').trim()];
-  if (!Number.isInteger(day) || day < 1 || day > 40) throw new Error('Choose a valid journey day.');
+  if (!Number.isInteger(day) || day < 1 || day > limit) throw new Error(`Choose a valid journey day (1 to ${limit}).`);
   if (sathis.length < 2 || sathis.some((name) => !name)) throw new Error('Enter at least two Khidmat Sathi names.');
   if (new Set(sathis.map((name) => name.toLocaleLowerCase())).size !== sathis.length) {
     throw new Error('Choose different Khidmat Sathis.');

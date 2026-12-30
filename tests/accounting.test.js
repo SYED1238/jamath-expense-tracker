@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {position,perPerson,days40,parsePositiveAmount,localDateString,sum} from '../src/lib/accounting.js';
+import {defaultJourneyName,formatDurationLabel,journeyDays,journeyEndDate,maxUsedDay,normalizeDurationDays,position,perPerson,days40,parsePositiveAmount,localDateString,sum} from '../src/lib/accounting.js';
 
 test('unequal contributions pool into the common fund',()=>{
  assert.deepEqual(position([{amount:5000},{amount:1000}],[{amount:2000,paidFrom:'fund'}]),{collected:6000,spent:2000,balance:4000});
@@ -38,4 +38,19 @@ test('empty or malformed start dates produce blank date labels',()=>{
 });
 test('local date formatter uses local calendar fields',()=>{
  assert.equal(localDateString(new Date(2026,11,30,0,15)),'2026-12-30');
+});
+test('variable journey durations support 3 days, 40 days, 4 months, and custom lengths',()=>{
+ assert.equal(normalizeDurationDays(3),3);
+ assert.equal(normalizeDurationDays(120),120);
+ assert.equal(normalizeDurationDays(0),40);
+ assert.equal(normalizeDurationDays(400),40);
+ assert.equal(formatDurationLabel(3),'3-day');
+ assert.equal(formatDurationLabel(120),'4-month (120-day)');
+ assert.equal(defaultJourneyName(3),'3-Day Jamath Journey');
+ assert.equal(defaultJourneyName(120),'4-Month Jamath Journey');
+ const three=journeyDays('2026-12-30',3);
+ assert.equal(three.length,3);
+ assert.equal(three[2].date,'2027-01-01');
+ assert.equal(journeyEndDate('2026-12-30',120),'2027-04-28');
+ assert.equal(maxUsedDay({expenses:[{day:5,status:'recorded'},{day:90,status:'void'}],khidmatDuties:[{dayNumber:12}],days:{40:{closed:true}}}),40);
 });

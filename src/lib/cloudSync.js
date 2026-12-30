@@ -1,5 +1,6 @@
 import { supabase, supabaseConfigured } from './supabase.js';
 import { getLocalTimezone, localDateFor } from './khidmat.js';
+import { defaultJourneyName, normalizeDurationDays } from './accounting.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -180,6 +181,7 @@ export function buildAppStateFromCloud({
   return {
     journeyName: journey?.name || '40-Day Jamath Journey',
     startDate: toIsoDateOnly(journey?.start_date),
+    durationDays: normalizeDurationDays(journey?.duration_days),
     travellers: Number(journey?.default_headcount || 24),
     contributions,
     expenses,
@@ -253,22 +255,119 @@ function requireClient() {
   return supabase;
 }
 
-export async function signInWithEmail(email, password) {
+const SYNTHETIC_EMAIL_DOMAIN = 'jamathhisab.app';
+const UNIQUE_ID_RE = /^[a-z0-9](?:[a-z0-9._-]{1,22}[a-z0-9])$/;
+const PIN_RE = /^\d{4}$/;
+
+export function normalizeUniqueId(value) {
+  return String(value ?? '').trim().toLowerCase();
+}
+
+export function validateUniqueId(value) {
+  const id = normalizeUniqueId(value);
+  if (!id) throw new Error('Enter a Unique ID.');
+  if (!UNIQUE_ID_RE.test(id) || id.includes('..')) {
+    throw new Error('Unique ID must be 3–24 characters using letters, numbers, dot, underscore, or hyphen (starting and ending with a letter or number).');
+  }
+  return id;
+}
+
+export function validatePin(value) {
+  const pin = String(value ?? '').trim();
+  if (!PIN_RE.test(pin)) {
+    throw new Error('Enter a 4-digit numeric PIN.');
+  }
+  return pin;
+}
+
+export function uniqueIdToAuthEmail(uniqueId) {
+  const id = validateUniqueId(uniqueId);
+  return `${id}@${SYNTHETIC_EMAIL_DOMAIN}`;
+}
+
+// Supabase Auth requires >= 6 characters; note a 4-digit PIN still has only 10,000 possible combos.
+// Keeping Supabase Auth preserves real JWT sessions, bcrypt hashing, rate limits, and strict RLS.
+export function pinToAuthPassword(uniqueId, pin) {
+  const id = validateUniqueId(uniqueId);
+  const validPin = validatePin(pin);
+  return `jh-pin-${id}-${validPin}`;
+}
+
+export function getUserUniqueId(user) {
+  const metaId = normalizeUniqueId(user?.user_metadata?.unique_id);
+  if (metaId) return metaId;
+  const email = String(user?.email || '').trim().toLowerCase();
+  const suffix = `@${SYNTHETIC_EMAIL_DOMAIN}`;
+  if (email.endsWith(suffix)) return email.slice(0, -suffix.length);
+  return email;
+}
+
+export async function signInWithUniqueId(uniqueId, pin) {
   const client = requireClient();
-  const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
-  if (error) throw error;
+  const id = validateUniqueId(uniqueId);
+  const email = `${id}@${SYNTHETIC_EMAIL_DOMAIN}`;
+  const password = pinToAuthPassword(id, pin);
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) {
+    if (/invalid login credentials/i.test(error.message || '')) {
+      throw new Error('Wrong Unique ID or 4-digit PIN.');
+    }
+    throw error;
+  }
   return data.user;
 }
 
-export async function signUpWithEmail(email, password, displayName = '') {
+export async function signUpWithUniqueId(uniqueId, pin, displayName = '') {
   const client = requireClient();
+  const id = validateUniqueId(uniqueId);
+  const email = `${id}@${SYNTHETIC_EMAIL_DOMAIN}`;
+  const password = pinToAuthPassword(id, pin);
   const { data, error } = await client.auth.signUp({
-    email: email.trim(),
+    email,
     password,
-    options: { data: { display_name: displayName.trim() || email.trim().split('@')[0] } },
+    options: {
+      data: {
+        unique_id: id,
+        display_name: displayName.trim() || id,
+      },
+    },
   });
-  if (error) throw error;
-  return data;
+  if (error) {
+    if (/already registered/i.test(error.message || '')) {
+      throw new Error('This Unique ID is already taken. Try another ID or sign in.');
+    }
+    throw error;
+  }
+  return {
+    ...data,
+    needsConfirmEmail: !data.session,
+  };
+}
+
+export async function verifyCredentialsForAction(currentUser, uniqueId, pin) {
+  const client = requireClient();
+  if (!currentUser?.id) throw new Error('Sign in required.');
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    throw new Error('Internet connection is required to verify your Unique ID and PIN.');
+  }
+  const enteredId = validateUniqueId(uniqueId);
+  const activeId = getUserUniqueId(currentUser);
+  if (activeId && enteredId !== activeId) {
+    throw new Error('Enter the Unique ID of the currently signed-in account.');
+  }
+  const email = `${enteredId}@${SYNTHETIC_EMAIL_DOMAIN}`;
+  const password = pinToAuthPassword(enteredId, pin);
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) {
+    if (/invalid login credentials/i.test(error.message || '')) {
+      throw new Error('Wrong Unique ID or 4-digit PIN.');
+    }
+    throw error;
+  }
+  if (data?.user?.id !== currentUser.id) {
+    throw new Error('Credentials do not match the signed-in account.');
+  }
+  return true;
 }
 
 export async function signOutUser() {
@@ -291,7 +390,7 @@ export async function listMyJourneys() {
   const ids = memberships.map((m) => m.journey_id);
   const { data: journeys, error: jErr } = await client
     .from('journeys')
-    .select('id, name, start_date, default_headcount, created_at')
+    .select('id, name, start_date, duration_days, default_headcount, created_at')
     .in('id', ids)
     .order('created_at', { ascending: false });
   if (jErr) throw jErr;
@@ -311,18 +410,21 @@ export async function listMyJourneys() {
   const roleMap = new Map(memberships.map((m) => [m.journey_id, m.role]));
   return (journeys || []).map((j) => ({
     ...j,
+    duration_days: normalizeDurationDays(j.duration_days),
     role: roleMap.get(j.id) || 'viewer',
     invite_code: roleMap.get(j.id) === 'admin' ? (inviteMap.get(j.id) || null) : null,
   }));
 }
 
-export async function createCloudJourney({ name, startDate, travellers, displayName }) {
+export async function createCloudJourney({ name, startDate, durationDays = 40, travellers, displayName }) {
   const client = requireClient();
+  const validDays = normalizeDurationDays(durationDays);
   const { data, error } = await client.rpc('create_journey_with_owner', {
-    p_name: name || '40-Day Jamath Journey',
+    p_name: name || defaultJourneyName(validDays),
     p_start_date: startDate || null,
     p_default_headcount: Number(travellers || 24),
     p_owner_display_name: displayName || 'Admin',
+    p_duration_days: validDays,
   });
   if (error) throw error;
   return data;
@@ -365,7 +467,7 @@ export async function updateMemberRole(memberId, role) {
 export async function fetchJourneyState(journeyId) {
   const client = requireClient();
   const [jRes, invRes, lRes, cRes, dRes] = await Promise.all([
-    client.from('journeys').select('id, name, start_date, default_headcount').eq('id', journeyId).single(),
+    client.from('journeys').select('id, name, start_date, duration_days, default_headcount').eq('id', journeyId).single(),
     client.from('journey_invites').select('invite_code').eq('journey_id', journeyId).maybeSingle(),
     client.from('ledger_entries').select('*').eq('journey_id', journeyId).order('created_at', { ascending: false }),
     client.from('daily_closings').select('*').eq('journey_id', journeyId),
@@ -398,6 +500,7 @@ export async function fetchJourneyState(journeyId) {
   return {
     journey: {
       ...jRes.data,
+      duration_days: normalizeDurationDays(jRes.data?.duration_days),
       invite_code: !invRes.error ? (invRes.data?.invite_code || null) : null,
     },
     state: buildAppStateFromCloud({
@@ -412,13 +515,15 @@ export async function fetchJourneyState(journeyId) {
   };
 }
 
-export async function saveCloudJourneySettings(journeyId, { journeyName, startDate, travellers }) {
+export async function saveCloudJourneySettings(journeyId, { journeyName, startDate, durationDays = 40, travellers }) {
   const client = requireClient();
+  const validDays = normalizeDurationDays(durationDays);
   const { error } = await client
     .from('journeys')
     .update({
-      name: journeyName || '40-Day Jamath Journey',
+      name: journeyName || defaultJourneyName(validDays),
       start_date: startDate || null,
+      duration_days: validDays,
       default_headcount: Number(travellers || 24),
     })
     .eq('id', journeyId);

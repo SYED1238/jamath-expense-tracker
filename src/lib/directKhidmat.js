@@ -1,10 +1,11 @@
 import { localDateFor, getLocalTimezone } from './khidmat.js';
 
-function normalizeDay(value) {
+function normalizeDay(value, maxDays = 40) {
   if (value === undefined || value === null || value === '') return 1;
   const day = Number(value);
-  if (!Number.isInteger(day) || day < 1 || day > 40) {
-    throw new Error('Choose a valid journey day (1 to 40).');
+  const limit = Number.isInteger(Number(maxDays)) && Number(maxDays) >= 1 ? Number(maxDays) : 40;
+  if (!Number.isInteger(day) || day < 1 || day > limit) {
+    throw new Error(`Choose a valid journey day (1 to ${limit}).`);
   }
   return day;
 }

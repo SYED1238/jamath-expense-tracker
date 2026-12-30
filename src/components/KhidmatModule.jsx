@@ -96,6 +96,12 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
     });
     setModal('assign');
   };
+  const dutyDateTimeDefault = (dateValue) => {
+    const now = new Date();
+    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateValue || '')) return localDateTimeValue(now);
+    const [year, month, day] = dateValue.split('-').map(Number);
+    return localDateTimeValue(new Date(year, month - 1, day, now.getHours(), now.getMinutes()));
+  };
   const openTransaction = (type) => {
     if (!duty) return ping('Assign the Khidmat Sathis first.');
     if (closed) return ping('This duty is settled and locked.');
@@ -111,7 +117,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
       counterparty: type === 'advance' || type === 'reimbursement' ? duty.sathis.join(' & ') : 'Ameer',
       recordedBy: 'Ameer',
       paymentMethod: 'Cash',
-      occurredAt: localDateTimeValue(),
+      occurredAt: dutyDateTimeDefault(duty.dutyDate),
       timezone: getLocalTimezone(),
     });
     setModal(type);
@@ -186,7 +192,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         next.status = duty.status;
       }
       if (!duty?.transactions?.length) {
-        const issuedAt = localDateTimeValue();
+        const issuedAt = dutyDateTimeDefault(next.dutyDate);
         sathis.forEach((item) => {
           if (item.advance > 0) {
             const transaction = recordKhidmatTransaction(next, {

@@ -149,3 +149,301 @@ create constraint trigger khidmat_assignments_two_sathis_check
   after insert or update or delete on public.khidmat_duty_sathis
   deferrable initially deferred
   for each row execute function public.enforce_two_khidmat_sathis();
+
+
+-- Create the duty and its two Sathi rows in one database transaction.
+-- The deferred constraint trigger above requires both assignments at COMMIT.
+create or replace function public.create_khidmat_duty(
+  p_journey_id uuid,
+  p_day_number integer,
+  p_duty_date date,
+  p_sathi_one_name text,
+  p_sathi_two_name text
+)
+returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_duty_id uuid;
+begin
+  if p_day_number < 1 or p_day_number > 40 then
+    raise exception 'Day number must be between 1 and 40.';
+  end if;
+  if nullif(trim(p_sathi_one_name), '') is null
+     or nullif(trim(p_sathi_two_name), '') is null then
+    raise exception 'Both Khidmat Sathi names are required.';
+  end if;
+  if lower(trim(p_sathi_one_name)) = lower(trim(p_sathi_two_name)) then
+    raise exception 'The two Khidmat Sathis must be different people.';
+  end if;
+
+  insert into public.khidmat_duties (
+    journey_id, day_number, duty_date, created_by
+  ) values (
+    p_journey_id, p_day_number, p_duty_date, auth.uid()
+  ) returning id into v_duty_id;
+
+  insert into public.khidmat_duty_sathis (duty_id, sathi_number, display_name)
+  values
+    (v_duty_id, 1, trim(p_sathi_one_name)),
+    (v_duty_id, 2, trim(p_sathi_two_name));
+
+  return v_duty_id;
+end;
+$$;
+
+-- Server-side validation for advances, shared-cash purchases, returns and reimbursements.
+-- SECURITY INVOKER is intentional: table grants and RLS policies remain authoritative.
+create or replace function public.record_khidmat_transaction(
+  p_duty_id uuid,
+  p_transaction_type text,
+  p_amount numeric,
+  p_description text,
+  p_category text,
+  p_expense_source text,
+  p_paid_by_name text,
+  p_payment_method text,
+  p_occurred_at timestamptz,
+  p_event_timezone text,
+  p_device_recorded_at timestamptz,
+  p_device_timezone text,
+  p_receipt_path text,
+  p_receipt_name text,
+  p_notes text
+)
+returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_duty public.khidmat_duties%rowtype;
+  v_given numeric(12,2);
+  v_shared_expenses numeric(12,2);
+  v_personal_expenses numeric(12,2);
+  v_returns numeric(12,2);
+  v_reimbursements numeric(12,2);
+  v_cash_available numeric(12,2);
+  v_reimbursement_due numeric(12,2);
+  v_transaction_id uuid;
+begin
+  if p_transaction_type not in ('advance','expense','return','reimbursement') then
+    raise exception 'Unsupported Khidmat transaction type.';
+  end if;
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'Amount must be greater than zero.';
+  end if;
+  if nullif(trim(p_description), '') is null then
+    raise exception 'Transaction description is required.';
+  end if;
+  if p_occurred_at is null or nullif(trim(p_event_timezone), '') is null
+     or p_device_recorded_at is null or nullif(trim(p_device_timezone), '') is null then
+    raise exception 'Event and device timestamps with timezones are required.';
+  end if;
+  if p_transaction_type = 'expense' and p_expense_source not in ('shared_advance','personal') then
+    raise exception 'Expense source must be shared_advance or personal.';
+  end if;
+  if p_transaction_type <> 'expense' and p_expense_source is not null then
+    raise exception 'Only expense transactions may have an expense source.';
+  end if;
+
+  select * into v_duty
+  from public.khidmat_duties
+  where id = p_duty_id
+  for update;
+
+  if not found then
+    raise exception 'Khidmat duty was not found or is not accessible.';
+  end if;
+  if v_duty.status = 'settled' then
+    raise exception 'This Khidmat duty is already settled.';
+  end if;
+  if p_transaction_type = 'advance' and v_duty.completed_at is not null then
+    raise exception 'A completed duty cannot receive another advance.';
+  end if;
+
+  select
+    coalesce(sum(amount) filter (where transaction_type = 'advance' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'expense' and expense_source = 'shared_advance' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'expense' and expense_source = 'personal' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'return' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'reimbursement' and status = 'recorded'), 0)
+  into v_given, v_shared_expenses, v_personal_expenses, v_returns, v_reimbursements
+  from public.khidmat_transactions
+  where duty_id = p_duty_id;
+
+  v_cash_available := v_given - v_shared_expenses - v_returns;
+  v_reimbursement_due := greatest(0, v_personal_expenses - v_reimbursements);
+
+  if p_transaction_type = 'expense'
+     and p_expense_source = 'shared_advance'
+     and p_amount > v_cash_available then
+    raise exception 'Shared-cash expense exceeds the cash currently held by the Sathis.';
+  end if;
+  if p_transaction_type = 'return' and p_amount > v_cash_available then
+    raise exception 'Cash returned cannot exceed the cash held by the Sathis.';
+  end if;
+  if p_transaction_type = 'reimbursement' and p_amount > v_reimbursement_due then
+    raise exception 'Reimbursement exceeds the outstanding personal expenses.';
+  end if;
+
+  insert into public.khidmat_transactions (
+    duty_id, journey_id, transaction_type, amount, description, category,
+    expense_source, paid_by_name, payment_method, occurred_at, event_timezone,
+    device_recorded_at, device_timezone, receipt_path, receipt_name, notes,
+    recorded_by
+  ) values (
+    p_duty_id, v_duty.journey_id, p_transaction_type, p_amount, trim(p_description), p_category,
+    p_expense_source, p_paid_by_name, coalesce(p_payment_method, 'Cash'), p_occurred_at,
+    p_event_timezone, p_device_recorded_at, p_device_timezone, p_receipt_path,
+    p_receipt_name, p_notes, auth.uid()
+  ) returning id into v_transaction_id;
+
+  -- A late transaction invalidates any previous submission; Sathis must submit the updated hisab.
+  update public.khidmat_duties
+  set submitted_at = null,
+      status = case when completed_at is not null then 'awaiting_hisab' else 'in_progress' end
+  where id = p_duty_id;
+
+  return v_transaction_id;
+end;
+$$;
+
+create or replace function public.submit_khidmat_hisab(
+  p_duty_id uuid,
+  p_submitted_at timestamptz,
+  p_submitted_timezone text
+)
+returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_duty public.khidmat_duties%rowtype;
+  v_given numeric(12,2);
+  v_shared_expenses numeric(12,2);
+  v_personal_expenses numeric(12,2);
+  v_returns numeric(12,2);
+  v_reimbursements numeric(12,2);
+  v_cash numeric(12,2);
+  v_due numeric(12,2);
+  v_revision integer;
+  v_settlement_id uuid;
+begin
+  select * into v_duty
+  from public.khidmat_duties
+  where id = p_duty_id
+  for update;
+  if not found then raise exception 'Khidmat duty was not found or is not accessible.'; end if;
+  if v_duty.status = 'settled' then raise exception 'This Khidmat duty is already settled.'; end if;
+  if v_duty.completed_at is null then raise exception 'Mark the duty completed before submitting the hisab.'; end if;
+  if p_submitted_at is null or nullif(trim(p_submitted_timezone), '') is null then
+    raise exception 'Submission phone time and timezone are required.';
+  end if;
+
+  select
+    coalesce(sum(amount) filter (where transaction_type = 'advance' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'expense' and expense_source = 'shared_advance' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'expense' and expense_source = 'personal' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'return' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'reimbursement' and status = 'recorded'), 0)
+  into v_given, v_shared_expenses, v_personal_expenses, v_returns, v_reimbursements
+  from public.khidmat_transactions
+  where duty_id = p_duty_id;
+
+  v_cash := v_given - v_shared_expenses - v_returns;
+  v_due := greatest(0, v_personal_expenses - v_reimbursements);
+  select coalesce(max(submission_revision), 0) + 1 into v_revision
+  from public.khidmat_settlements where duty_id = p_duty_id;
+
+  insert into public.khidmat_settlements (
+    duty_id, submission_revision, submitted_at, submitted_timezone,
+    status, cash_with_sathis, reimbursement_due
+  ) values (
+    p_duty_id, v_revision, p_submitted_at, p_submitted_timezone,
+    case when v_cash > 0.009 or v_due > 0.009 then 'partially_settled' else 'submitted' end,
+    greatest(0, v_cash), v_due
+  ) returning id into v_settlement_id;
+
+  update public.khidmat_duties
+  set submitted_at = p_submitted_at,
+      status = case when v_cash > 0.009 or v_due > 0.009 then 'partially_settled' else 'submitted' end
+  where id = p_duty_id;
+
+  return v_settlement_id;
+end;
+$$;
+
+create or replace function public.verify_khidmat_settlement(
+  p_duty_id uuid,
+  p_verified_at timestamptz,
+  p_verified_timezone text
+)
+returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_duty public.khidmat_duties%rowtype;
+  v_given numeric(12,2);
+  v_shared_expenses numeric(12,2);
+  v_personal_expenses numeric(12,2);
+  v_returns numeric(12,2);
+  v_reimbursements numeric(12,2);
+  v_cash numeric(12,2);
+  v_due numeric(12,2);
+  v_revision integer;
+  v_submitted_at timestamptz;
+  v_submitted_timezone text;
+  v_settlement_id uuid;
+begin
+  select * into v_duty
+  from public.khidmat_duties
+  where id = p_duty_id
+  for update;
+  if not found then raise exception 'Khidmat duty was not found or is not accessible.'; end if;
+  if v_duty.status = 'settled' then raise exception 'This Khidmat duty is already settled.'; end if;
+  if v_duty.submitted_at is null then raise exception 'The Sathis must submit the hisab before verification.'; end if;
+  if p_verified_at is null or nullif(trim(p_verified_timezone), '') is null then
+    raise exception 'Verification phone time and timezone are required.';
+  end if;
+
+  select
+    coalesce(sum(amount) filter (where transaction_type = 'advance' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'expense' and expense_source = 'shared_advance' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'expense' and expense_source = 'personal' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'return' and status = 'recorded'), 0),
+    coalesce(sum(amount) filter (where transaction_type = 'reimbursement' and status = 'recorded'), 0)
+  into v_given, v_shared_expenses, v_personal_expenses, v_returns, v_reimbursements
+  from public.khidmat_transactions
+  where duty_id = p_duty_id;
+
+  v_cash := v_given - v_shared_expenses - v_returns;
+  v_due := greatest(0, v_personal_expenses - v_reimbursements);
+  if v_cash > 0.009 then raise exception 'There is still cash with the Sathis.'; end if;
+  if v_due > 0.009 then raise exception 'Personal expenses are still awaiting reimbursement.'; end if;
+  if v_cash < -0.009 then raise exception 'Cash reconciliation is negative; review the entries.'; end if;
+
+  select coalesce(max(submission_revision), 0) + 1 into v_revision
+  from public.khidmat_settlements where duty_id = p_duty_id;
+  select submitted_at into v_submitted_at from public.khidmat_settlements
+  where duty_id = p_duty_id order by submission_revision desc limit 1;
+  select submitted_timezone into v_submitted_timezone from public.khidmat_settlements
+  where duty_id = p_duty_id order by submission_revision desc limit 1;
+
+  insert into public.khidmat_settlements (
+    duty_id, submission_revision, submitted_at, submitted_timezone,
+    verified_at, verified_timezone, verified_by, status,
+    cash_with_sathis, reimbursement_due
+  ) values (
+    p_duty_id, v_revision, v_submitted_at, v_submitted_timezone,
+    p_verified_at, p_verified_timezone, auth.uid(), 'settled', 0, 0
+  ) returning id into v_settlement_id;
+
+  update public.khidmat_duties
+  set status = 'settled'
+  where id = p_duty_id;
+
+  return v_settlement_id;
+end;
+$$;

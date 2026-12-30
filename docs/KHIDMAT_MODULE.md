@@ -28,3 +28,7 @@
 
 ## Current implementation boundary
 The React module is offline/localStorage-first; small transaction records are kept in localStorage and receipt image blobs are kept separately in IndexedDB. JSON backups do not include receipt image files. The migration is a schema foundation only. Authentication, Ameer/Sathi authorization, RLS policies, Supabase writes, receipt Storage uploads, multi-device synchronization and cross-device conflict handling are not yet enabled. Do not use the local data store as the official shared ledger.
+
+
+## Database RPC contract
+The migration includes invoker-security RPC functions for atomic duty creation, validated transaction insertion, late-submission invalidation, hisab submission and Ameer verification. Duty creation must call `create_khidmat_duty` rather than inserting the duty row and Sathi rows in separate HTTP requests, because the deferred database constraint checks that both Sathi assignments exist at commit. These functions still require authenticated membership/role RLS policies and grants before browser use; no anonymous/public policies are installed by this migration.

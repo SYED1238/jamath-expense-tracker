@@ -26,3 +26,12 @@ Never place `sb_secret_` or service-role keys in browser code, `VITE_*` variable
 
 ## Accounting
 Contributions are pooled without equalising individual amounts. Personal out-of-pocket expenses reduce the common fund only when reimbursed. Transfers between fund accounts are not expenses. Daily per-person cost is a reporting average, not an individual debt. See `docs/ACCOUNTING_MODEL.md`.
+
+## Install as a PWA
+- The Vite build generates a web app manifest and service worker through `vite-plugin-pwa`.
+- The app uses standalone display mode and pre-caches the production app shell for offline launch.
+- On Android Chrome, open the deployed HTTPS site and use the **Install app** button or Chrome menu → **Install app**.
+- On iPhone/iPad Safari, use Share → **Add to Home Screen**.
+- After a new deployment, the service worker updates the app automatically.
+
+Note: offline mode keeps this device's localStorage data available; it does not sync records between devices. Shared cloud sync still requires authenticated Supabase integration and membership-based RLS policies.

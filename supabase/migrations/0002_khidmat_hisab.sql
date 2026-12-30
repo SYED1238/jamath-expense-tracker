@@ -355,6 +355,7 @@ begin
 
   v_cash := v_given - v_shared_expenses - v_returns;
   v_due := greatest(0, v_personal_expenses - v_reimbursements);
+  if v_cash < -0.009 then raise exception 'Cash reconciliation is negative; review the entries.'; end if;
   select coalesce(max(submission_revision), 0) + 1 into v_revision
   from public.khidmat_settlements where duty_id = p_duty_id;
 
@@ -484,6 +485,7 @@ begin
   for update;
   if not found then raise exception 'Khidmat duty was not found or is not accessible.'; end if;
   if v_duty.status = 'settled' then raise exception 'This Khidmat duty is already settled.'; end if;
+  if v_duty.completed_at is not null then raise exception 'This Khidmat duty is already marked complete.'; end if;
   if p_completed_at is null or nullif(trim(p_completed_timezone), '') is null then
     raise exception 'Completion phone time and timezone are required.';
   end if;

@@ -36,3 +36,10 @@ The migration includes invoker-security RPC functions for atomic duty creation, 
 - The Sathi-count trigger is a restricted security-definer invariant check; user-facing RPCs remain security-invoker and are granted only to authenticated users. Actual use still requires membership/role RLS policies.
 
 - Duty-completion actions store the phone event timestamp and IANA timezone; the server also receives a database timestamp when the RPC is called.
+
+
+## Apply the Supabase migration
+1. Confirm migration `0001_initial_schema.sql` has already succeeded.
+2. Open the Supabase SQL Editor and run `0002_khidmat_hisab.sql` once.
+3. Verify the four new tables and four RPC entry points exist.
+4. Do not add public/anonymous policies or disable RLS. Authenticated membership and role-based policies must be designed and tested before enabling cloud writes.

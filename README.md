@@ -20,7 +20,7 @@ npm run build
 ```
 
 ## Supabase
-Apply `supabase/migrations/0001_initial_schema.sql`, then configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from `.env.example`. RLS is enabled but membership policies, auth, realtime sync and secure receipt storage are not yet implemented. Current app persists data in the current browser's local storage; do not use it as the authoritative shared ledger until backend controls are complete.
+Supabase project: `pvaxjctpyfwgmraecwia`. The `.env.example` includes the project URL. Set `VITE_SUPABASE_PUBLISHABLE_KEY` to the project's publishable key in your local `.env` and hosting environment. `src/lib/supabase.js` initializes the browser client, but the current UI still persists to this device's local storage. Apply `supabase/migrations/0001_initial_schema.sql`, implement and test membership-based RLS policies, authentication, receipt storage and realtime sync before using it as the authoritative shared ledger.
 
 Never place `sb_secret_` or service-role keys in browser code, `VITE_*` variables or Git. Rotate any secret shared in chat.
 

@@ -184,7 +184,8 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         next.submittedAt = duty.submittedAt;
         next.settlement = duty.settlement;
         next.status = duty.status;
-      } else {
+      }
+      if (!duty?.transactions?.length) {
         const issuedAt = localDateTimeValue();
         sathis.forEach((item) => {
           if (item.advance > 0) {

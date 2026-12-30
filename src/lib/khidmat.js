@@ -46,17 +46,19 @@ export function createKhidmatDuty({
   dutyDate,
   sathiOne,
   sathiTwo,
+  sathis: assignedSathis,
   id = makeId(),
   createdAt = new Date().toISOString(),
   timezone = getLocalTimezone(),
 }) {
   const day = Number(dayNumber);
-  const first = String(sathiOne || '').trim();
-  const second = String(sathiTwo || '').trim();
+  const sathis = Array.isArray(assignedSathis)
+    ? assignedSathis.map((name) => String(name || '').trim())
+    : [String(sathiOne || '').trim(), String(sathiTwo || '').trim()];
   if (!Number.isInteger(day) || day < 1 || day > 40) throw new Error('Choose a valid journey day.');
-  if (!first || !second) throw new Error('Enter both Khidmat Sathi names.');
-  if (first.toLocaleLowerCase() === second.toLocaleLowerCase()) {
-    throw new Error('Choose two different Khidmat Sathis.');
+  if (sathis.length < 2 || sathis.some((name) => !name)) throw new Error('Enter at least two Khidmat Sathi names.');
+  if (new Set(sathis.map((name) => name.toLocaleLowerCase())).size !== sathis.length) {
+    throw new Error('Choose different Khidmat Sathis.');
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate || '')) throw new Error('Choose the Khidmat duty date.');
 
@@ -64,7 +66,7 @@ export function createKhidmatDuty({
     id,
     dayNumber: day,
     dutyDate,
-    sathis: [first, second],
+    sathis,
     status: 'assigned',
     createdAt,
     createdTimezone: timezone,

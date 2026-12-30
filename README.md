@@ -1,9 +1,17 @@
 # Jamath Hisab — 40-Day Expense Tracker
 
-A mobile-first shared-fund ledger for a 40-day Jamath journey. Different contributions enter one common pool. Expenses are recorded with payer, method, category and day. The system reports daily spend, estimated cost per traveller and the final fund position.
+Mobile-first shared-fund ledger for a 40-day Jamath journey. Unequal contributions are pooled; expenses are recorded with day, category, payer and payment method; daily cost per traveller uses actual headcount.
 
-## Run locally
+## Features
+- 40-day calendar with daily expense history and close/reopen controls
+- Unequal contribution register and pooled fund summary
+- Expense ledger, categories, payer and payment source
+- Daily headcount and per-person cost metric (not an amount owed)
+- CSV export and JSON backup
+- Responsive cream/plum/coral interface inspired by SMM Ramanagara
+- Supabase schema foundation with RLS enabled and no permissive default policies
 
+## Run
 ```bash
 npm install
 npm run dev
@@ -12,15 +20,9 @@ npm run build
 ```
 
 ## Supabase
-Apply `supabase/migrations/0001_initial_schema.sql`, then configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` using `.env.example`. RLS is enabled and intentionally has no permissive policies yet. Complete and test membership-based policies before enabling multi-user access.
+Apply `supabase/migrations/0001_initial_schema.sql`, then configure `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` from `.env.example`. RLS is enabled but membership policies, auth, realtime sync and secure receipt storage are not yet implemented. Current app persists data in the current browser's local storage; do not use it as the authoritative shared ledger until backend controls are complete.
 
-Never put `sb_secret_` or service-role keys in browser code, `VITE_` variables, or Git. Rotate any secret shared in chat.
+Never place `sb_secret_` or service-role keys in browser code, `VITE_*` variables or Git. Rotate any secret shared in chat.
 
-## Accounting rules
-- Contributions are unequal but pooled.
-- A fund-paid expense reduces the fund; a personal out-of-pocket claim reduces it only when reimbursed.
-- Cash/bank/UPI transfers are not expenses.
-- Daily cost per person is daily spend divided by actual attendance. It is an informational average, not a debt.
-- Day close records headcount and physical cash/bank reconciliation.
-
-The current starter UI uses browser local storage. Supabase authentication, membership RLS, receipt storage, realtime sync and server-side audit controls remain to be implemented before using it as the authoritative live ledger.
+## Accounting
+Contributions are pooled without equalising individual amounts. Personal out-of-pocket expenses reduce the common fund only when reimbursed. Transfers between fund accounts are not expenses. Daily per-person cost is a reporting average, not an individual debt. See `docs/ACCOUNTING_MODEL.md`.

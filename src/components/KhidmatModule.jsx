@@ -89,14 +89,15 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
   };
   const openAssign = () => {
     setForm({
-      sathiOne: duty?.sathis?.[0] || '',
-      sathiTwo: duty?.sathis?.[1] || '',
+      sathis: duty?.sathis?.length
+        ? duty.sathis.map((name) => ({ name, advance: '0' }))
+        : [{ name: '', advance: '0' }, { name: '', advance: '0' }],
       dutyDate: duty?.dutyDate || localDayDate(startDate, selectedDay) || '',
     });
     setModal('assign');
   };
   const openTransaction = (type) => {
-    if (!duty) return ping('Assign the two Khidmat Sathis first.');
+    if (!duty) return ping('Assign the Khidmat Sathis first.');
     if (closed) return ping('This duty is settled and locked.');
     setReceiptFile(null);
     setForm({
@@ -158,16 +159,22 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
   const assign = () => {
     try {
       if (duty?.settlement?.status === 'settled') throw new Error('A settled duty cannot be reassigned.');
-      if (duty && duty.transactions.length) {
-        if (form.sathiOne?.trim() !== duty.sathis[0] || form.sathiTwo?.trim() !== duty.sathis[1]) {
-          throw new Error('Sathi assignments cannot be changed after transactions begin. Keep the audit history intact.');
-        }
-      }
+      const sathis = (form.sathis || []).map((item) => ({
+        name: String(item.name || '').trim(),
+        advance: Number(item.advance || 0),
+      }));
+      if (sathis.length < 2) throw new Error('At least two Khidmat Sathis are required.');
+      if (sathis.some((item) => !item.name)) throw new Error('Enter the name of every assigned Sathi.');
+      if (sathis.some((item) => !Number.isFinite(item.advance) || item.advance < 0)) throw new Error('Enter a valid non-negative advance for each Sathi.');
+      if (new Set(sathis.map((item) => item.name.toLocaleLowerCase())).size !== sathis.length) throw new Error('Each Sathi must have a different name.');
+      if (duty && duty.transactions.length && (
+        sathis.length !== duty.sathis.length ||
+        sathis.some((item, index) => item.name !== duty.sathis[index])
+      )) throw new Error('Sathi assignments cannot be changed after transactions begin. Keep the audit history intact.');
       const next = createKhidmatDuty({
         dayNumber: selectedDay,
         dutyDate: form.dutyDate,
-        sathiOne: form.sathiOne,
-        sathiTwo: form.sathiTwo,
+        sathis: sathis.map((item) => item.name),
         id: duty?.id,
         createdAt: duty?.createdAt,
       });
@@ -177,10 +184,29 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         next.submittedAt = duty.submittedAt;
         next.settlement = duty.settlement;
         next.status = duty.status;
+      } else {
+        const issuedAt = localDateTimeValue();
+        sathis.forEach((item) => {
+          if (item.advance > 0) {
+            const transaction = recordKhidmatTransaction(next, {
+              type: 'advance',
+              amount: item.advance,
+              description: 'Initial advance issued during Sathi assignment',
+              paidBy: 'Ameer',
+              counterparty: item.name,
+              recordedBy: 'Ameer',
+              paymentMethod: 'Cash',
+              occurredAt: issuedAt,
+              timezone: getLocalTimezone(),
+            });
+            next.transactions = transaction.transactions;
+            next.status = transaction.status;
+          }
+        });
       }
       if (!saveDuty(next)) return;
       setModal('');
-      ping('Two Khidmat Sathis assigned.');
+      ping('Khidmat Sathis assigned and initial advances recorded.');
     } catch (error) {
       ping(error.message || 'Could not assign Sathis.');
     }
@@ -214,14 +240,14 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
     {!duty ? <section className="panel kh-empty">
       <div className="kh-empty-icon"><Users size={24}/></div>
       <h2>Assign today's Khidmat Sathis</h2>
-      <p>Choose two people for Day {String(selectedDay).padStart(2, '0')}. They will share one cash advance and one duty hisab.</p>
-      <button className="primary" onClick={openAssign}><Plus/> Assign two Sathis</button>
+      <p>Assign at least two people for Day {String(selectedDay).padStart(2, '0')}. Add more Sathis and record each person's initial advance.</p>
+      <button className="primary" onClick={openAssign}><Plus/> Assign Sathis</button>
     </section> : <>
       <section className="panel kh-duty-card">
         <div className="kh-duty-heading">
           <div>
             <label>DAY {String(selectedDay).padStart(2, '0')} · SHARED DUTY</label>
-            <h2>{duty.sathis.join(' & ')}</h2>
+            <h2>{duty.sathis.join(' · ')}</h2>
             <small>{duty.dutyDate}</small>
           </div>
           <Status duty={duty}/>
@@ -274,10 +300,14 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
 
     {modal && <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && setModal('')}>
       <section className="modal kh-modal">
-        <header><div><small>JAMATH HISAB · DAY {String(selectedDay).padStart(2, '0')}</small><h2>{modal === 'assign' ? 'Assign two Sathis' : typeTitles[modal]}</h2></div><button className="icon" onClick={() => setModal('')}><X/></button></header>
+        <header><div><small>JAMATH HISAB · DAY {String(selectedDay).padStart(2, '0')}</small><h2>{modal === 'assign' ? 'Assign Khidmat Sathis' : typeTitles[modal]}</h2></div><button className="icon" onClick={() => setModal('')}><X/></button></header>
         {modal === 'assign' ? <div className="formgrid">
-          <Field label="First Khidmat Sathi"><input value={form.sathiOne || ''} onChange={(event) => setForm({ ...form, sathiOne: event.target.value })} placeholder="Enter first name"/></Field>
-          <Field label="Second Khidmat Sathi"><input value={form.sathiTwo || ''} onChange={(event) => setForm({ ...form, sathiTwo: event.target.value })} placeholder="Enter second name"/></Field>
+          {(form.sathis || []).map((sathi, index) => <div className="kh-sathi-assignment" key={index}>
+            <Field label={`Khidmat Sathi ${index + 1}`}><input value={sathi.name} onChange={(event) => setForm({ ...form, sathis: form.sathis.map((item, i) => i === index ? { ...item, name: event.target.value } : item) })} placeholder="Enter Sathi name"/></Field>
+            <Field label="Initial advance (₹)"><input type="number" min="0" step="0.01" inputMode="decimal" value={sathi.advance} onChange={(event) => setForm({ ...form, sathis: form.sathis.map((item, i) => i === index ? { ...item, advance: event.target.value } : item) })} placeholder="0"/></Field>
+            {index >= 2 && <button type="button" className="link" onClick={() => setForm({ ...form, sathis: form.sathis.filter((_, i) => i !== index) })}>Remove Sathi</button>}
+          </div>)}
+          <button type="button" className="secondary" onClick={() => setForm({ ...form, sathis: [...(form.sathis || []), { name: '', advance: '0' }] })}><Plus size={16}/> Add another Sathi</button>
           <Field label="Khidmat duty date"><input type="date" value={form.dutyDate || ''} onChange={(event) => setForm({ ...form, dutyDate: event.target.value })}/></Field>
         </div> : <div className="formgrid">
           <Field label="Amount (₹)"><input type="number" min="0.01" step="0.01" inputMode="decimal" value={form.amount || ''} onChange={(event) => setForm({ ...form, amount: event.target.value })}/></Field>

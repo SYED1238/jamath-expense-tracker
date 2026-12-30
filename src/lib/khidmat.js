@@ -41,14 +41,55 @@ export function localDateFor(isoString, timezone = 'Asia/Kolkata') {
   return `${part.year}-${part.month}-${part.day}`;
 }
 
-export function formatKhidmatDateTime(transaction) {
-  const date = new Date(transaction.occurredAt);
-  if (Number.isNaN(date.getTime())) return 'Invalid transaction time';
+export function formatDisplayDate(dateString) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateString || '')) return '';
+  const [year, month, day] = dateString.split('-').map(Number);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) {
+    return '';
+  }
   return new Intl.DateTimeFormat('en-IN', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: transaction.timezone || 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
   }).format(date);
+}
+
+export function formatDisplayDateTime(isoString, timezone = 'Asia/Kolkata') {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+    timeZone: timezone || 'Asia/Kolkata',
+  }).format(date);
+}
+
+export function getJourneyDayForDate(startDate, targetDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate || '') || !/^\d{4}-\d{2}-\d{2}$/.test(targetDate || '')) {
+    return 1;
+  }
+  const [sy, sm, sd] = startDate.split('-').map(Number);
+  const [ty, tm, td] = targetDate.split('-').map(Number);
+  const start = new Date(sy, sm - 1, sd);
+  const target = new Date(ty, tm - 1, td);
+  if (
+    start.getFullYear() !== sy || start.getMonth() !== sm - 1 || start.getDate() !== sd ||
+    target.getFullYear() !== ty || target.getMonth() !== tm - 1 || target.getDate() !== td
+  ) {
+    return 1;
+  }
+  const diffDays = Math.round((target.getTime() - start.getTime()) / 86400000) + 1;
+  if (diffDays < 1 || diffDays > 40) return 1;
+  return diffDays;
+}
+
+export function formatKhidmatDateTime(transaction) {
+  return formatDisplayDateTime(transaction.occurredAt, transaction.timezone || 'Asia/Kolkata') || 'Invalid transaction time';
 }
 
 export function createKhidmatDuty({
@@ -215,6 +256,41 @@ export function settleKhidmatDuty(duty, {
       reimbursementDue: balance.reimbursementDue,
     },
   };
+}
+
+export function reopenKhidmatDuty(duty, {
+  at = new Date().toISOString(),
+  timezone = getLocalTimezone(),
+  reason = '',
+} = {}) {
+  if (!duty) throw new Error('Khidmat duty not found.');
+  if (!duty.completedAt && !duty.submittedAt && duty.settlement?.status !== 'settled') {
+    throw new Error('This Khidmat duty is already open.');
+  }
+  const hasTransactions = (duty.transactions || []).some((transaction) => transaction.status !== 'void');
+  const historyEntry = {
+    at,
+    timezone,
+    previousStatus: duty.status,
+    previousCompletedAt: duty.completedAt || null,
+    previousSubmittedAt: duty.submittedAt || null,
+    previousVerifiedAt: duty.settlement?.verifiedAt || null,
+    reason: String(reason || '').trim() || null,
+  };
+  return {
+    ...duty,
+    completedAt: null,
+    submittedAt: null,
+    settlement: null,
+    status: hasTransactions ? 'in_progress' : 'assigned',
+    reopenHistory: [...(duty.reopenHistory || []), historyEntry],
+  };
+}
+
+export function canDeleteKhidmatDuty(duty) {
+  if (!duty) return false;
+  if (duty.settlement?.status === 'settled') return false;
+  return (duty.transactions || []).length === 0;
 }
 
 export function khidmatTripExpenses(duties = []) {

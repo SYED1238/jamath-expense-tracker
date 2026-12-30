@@ -11,6 +11,11 @@ import {
   khidmatTripExpenses,
   khidmatStatus,
   dutyDateTimeDefault,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  getJourneyDayForDate,
+  reopenKhidmatDuty,
+  canDeleteKhidmatDuty,
 } from '../src/lib/khidmat.js';
 
 const duty = () => createKhidmatDuty({
@@ -149,4 +154,53 @@ test('Khidmat trip expenses and reimbursements include createdAt for sorting', (
   assert.ok(typeof trip.createdAt === 'string' && trip.createdAt.length > 0);
   const ledger = khidmatLedgerEntries([value]);
   assert.ok(ledger.every((entry) => typeof entry.createdAt === 'string' && entry.createdAt.length > 0));
+});
+
+test('formatDisplayDate and formatDisplayDateTime format dates consistently', () => {
+  assert.match(formatDisplayDate('2026-12-30'), /30\s+Dec\s+2026/);
+  assert.equal(formatDisplayDate(''), '');
+  assert.equal(formatDisplayDate('2026-02-30'), '');
+  assert.match(formatDisplayDateTime('2026-12-30T08:46:00.000Z', 'Asia/Kolkata'), /30\s+Dec\s+2026.*2:16\s+pm/i);
+  assert.equal(formatDisplayDateTime('not-a-date'), '');
+});
+
+test('getJourneyDayForDate maps dates within 1..40 and falls back to 1', () => {
+  assert.equal(getJourneyDayForDate('2026-12-01', '2026-12-01'), 1);
+  assert.equal(getJourneyDayForDate('2026-12-01', '2026-12-10'), 10);
+  assert.equal(getJourneyDayForDate('2026-12-01', '2027-01-09'), 40);
+  assert.equal(getJourneyDayForDate('2026-12-01', '2027-01-10'), 1);
+  assert.equal(getJourneyDayForDate('2026-12-01', '2026-11-30'), 1);
+  assert.equal(getJourneyDayForDate('', '2026-12-10'), 1);
+});
+
+test('reopenKhidmatDuty unlocks settled or completed duties and records audit history', () => {
+  let empty = duty();
+  assert.throws(() => reopenKhidmatDuty(empty));
+  empty = markKhidmatCompleted(empty, '2026-12-30T10:00:00.000Z');
+  empty = submitKhidmatHisab(empty, '2026-12-30T11:00:00.000Z');
+  empty = settleKhidmatDuty(empty, { verifiedAt: '2026-12-30T12:00:00.000Z', timezone: 'Asia/Kolkata' });
+  const reopened = reopenKhidmatDuty(empty, { at: '2026-12-30T13:00:00.000Z', timezone: 'Asia/Kolkata', reason: 'Test entry' });
+  assert.equal(reopened.status, 'assigned');
+  assert.equal(reopened.completedAt, null);
+  assert.equal(reopened.submittedAt, null);
+  assert.equal(reopened.settlement, null);
+  assert.equal(reopened.reopenHistory.length, 1);
+  assert.equal(reopened.reopenHistory[0].previousStatus, 'settled');
+  assert.equal(reopened.reopenHistory[0].reason, 'Test entry');
+  assert.equal(canDeleteKhidmatDuty(reopened), true);
+
+  let funded = add(duty(), 'advance', 100);
+  funded = markKhidmatCompleted(funded);
+  const reopenedFunded = reopenKhidmatDuty(funded);
+  assert.equal(reopenedFunded.status, 'in_progress');
+  assert.equal(canDeleteKhidmatDuty(reopenedFunded), false);
+});
+
+test('canDeleteKhidmatDuty only allows open duties with zero transactions', () => {
+  const empty = duty();
+  assert.equal(canDeleteKhidmatDuty(empty), true);
+  assert.equal(canDeleteKhidmatDuty(add(empty, 'advance', 50)), false);
+  const settled = settleKhidmatDuty(submitKhidmatHisab(markKhidmatCompleted(empty)));
+  assert.equal(canDeleteKhidmatDuty(settled), false);
+  assert.equal(canDeleteKhidmatDuty(null), false);
 });

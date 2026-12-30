@@ -160,7 +160,7 @@ export function recordKhidmatTransaction(duty, input) {
   return {
     ...duty,
     submittedAt: duty.submittedAt ? null : duty.submittedAt,
-    status: duty.completedAt ? 'awaiting_hisab' : (duty.status || 'in_progress'),
+    status: duty.completedAt ? 'awaiting_hisab' : 'in_progress',
     transactions: [...duty.transactions, transaction],
   };
 }
@@ -258,6 +258,7 @@ export function khidmatActivityEntries(duties = []) {
       date: localDateFor(transaction.occurredAt, transaction.timezone),
       day: duty.dayNumber,
       type: labels[transaction.type] || 'Khidmat transaction',
+      sign: transaction.type === 'return' ? '+' : '−',
       label: transaction.description,
       paidBy: transaction.paidBy || duty.sathis.join(' & '),
       category: transaction.category || 'Khidmat',

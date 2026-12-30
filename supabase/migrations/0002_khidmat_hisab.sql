@@ -101,3 +101,49 @@ comment on table public.khidmat_settlements is
 
 -- Intentionally no policies here. Do not expose these tables via anon access.
 -- Add journey-membership and role policies only after authentication is configured.
+
+
+-- Enforce exactly two distinct Sathi assignments for every committed duty.
+create unique index khidmat_duty_sathi_name_unique
+  on public.khidmat_duty_sathis(duty_id, lower(display_name));
+
+create or replace function public.enforce_two_khidmat_sathis()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  target_duty_id uuid;
+  assignment_count integer;
+begin
+  if tg_table_name = 'khidmat_duties' then
+    target_duty_id := new.id;
+  elsif tg_op = 'DELETE' then
+    target_duty_id := old.duty_id;
+  else
+    target_duty_id := new.duty_id;
+  end if;
+
+  if exists (select 1 from public.khidmat_duties where id = target_duty_id) then
+    select count(*) into assignment_count
+    from public.khidmat_duty_sathis
+    where duty_id = target_duty_id;
+
+    if assignment_count <> 2 then
+      raise exception 'A Khidmat duty must have exactly two Sathi assignments.';
+    end if;
+  end if;
+
+  return null;
+end;
+$$;
+
+create constraint trigger khidmat_duty_two_sathis_check
+  after insert or update on public.khidmat_duties
+  deferrable initially deferred
+  for each row execute function public.enforce_two_khidmat_sathis();
+
+create constraint trigger khidmat_assignments_two_sathis_check
+  after insert or update or delete on public.khidmat_duty_sathis
+  deferrable initially deferred
+  for each row execute function public.enforce_two_khidmat_sathis();

@@ -230,7 +230,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         <div className="kh-flow-actions">
           {!duty.completedAt && <button className="secondary" onClick={() => action((item) => markKhidmatCompleted(item), 'Duty marked complete. Awaiting hisab.')}>Duty completed · Await hisab</button>}
           {duty.completedAt && !duty.submittedAt && <button className="secondary" onClick={() => action((item) => submitKhidmatHisab(item), 'Hisab submission recorded.')}>Sathis submitted hisab</button>}
-          {duty.submittedAt && !closed && <button className="primary" onClick={() => action((item) => settleKhidmatDuty(item), 'Ameer verified and settled this duty.')}><ShieldCheck/> Verify & settle duty</button>}
+          {duty.submittedAt && !closed && <button className="primary" disabled={balance.cashWithSathis > 0.009 || balance.reimbursementDue > 0.009} onClick={() => action((item) => settleKhidmatDuty(item), 'Ameer verified and settled this duty.')}><ShieldCheck/> Verify & settle duty</button>}
           {closed && <div className="kh-settled"><CheckCircle2/> Verified by {duty.settlement?.verifiedBy || 'Ameer'} · {new Date(duty.settlement?.verifiedAt).toLocaleString()}</div>}
           {!duty.transactions.length && <button className="link" onClick={openAssign}>Edit Sathi assignment</button>}
         </div>
@@ -250,6 +250,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
                 <small>{typeLabels[transaction.type]} · {formatKhidmatDateTime(transaction)} · {transaction.paidBy || duty.sathis.join(' & ')}</small>
                 {transaction.type === 'expense' && <small>{transaction.category} · {transaction.expenseSource === 'advance' ? 'Shared advance' : 'Personal money'}</small>}
                 {transaction.counterparty && <small>Counterparty: {transaction.counterparty}</small>}
+                {transaction.recordedBy && <small>Recorded by: {transaction.recordedBy}</small>}
                 {transaction.notes && <small>Note: {transaction.notes}</small>}
                 {transaction.receiptDataUrl && <a href={transaction.receiptDataUrl} target="_blank" rel="noreferrer">View receipt · {transaction.receiptName}</a>}
                 <small className="kh-recorded-time">Recorded on device: {formatKhidmatDateTime({ occurredAt: transaction.recordedAt, timezone: transaction.recordedTimezone })}</small>

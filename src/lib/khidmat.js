@@ -215,6 +215,7 @@ export function khidmatTripExpenses(duties = []) {
         date: localDateFor(transaction.occurredAt, transaction.timezone),
         title: transaction.description,
         category: transaction.category || 'Khidmat',
+        expenseGroup: 'khidmat',
         amount: transaction.amount,
         paidBy: transaction.paidBy || duty.sathis.join(' & '),
         paidFrom: transaction.expenseSource === 'advance' ? 'fund' : 'personal',

@@ -14,6 +14,16 @@ export function localDateTimeValue(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+export function dutyDateTimeDefault(dateValue, now = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue || '')) return localDateTimeValue(now);
+  const [year, month, day] = dateValue.split('-').map(Number);
+  const candidate = new Date(year, month - 1, day, now.getHours(), now.getMinutes());
+  if (candidate.getFullYear() !== year || candidate.getMonth() !== month - 1 || candidate.getDate() !== day) {
+    return localDateTimeValue(now);
+  }
+  return localDateTimeValue(candidate);
+}
+
 export function getLocalTimezone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 }
@@ -215,6 +225,7 @@ export function khidmatTripExpenses(duties = []) {
         id: transaction.id,
         day: duty.dayNumber,
         date: localDateFor(transaction.occurredAt, transaction.timezone),
+        createdAt: transaction.recordedAt || transaction.occurredAt || '',
         title: transaction.description,
         category: transaction.category || 'Khidmat',
         expenseGroup: 'khidmat',
@@ -238,6 +249,7 @@ export function khidmatLedgerEntries(duties = []) {
         id: transaction.id,
         day: duty.dayNumber,
         date: localDateFor(transaction.occurredAt, transaction.timezone),
+        createdAt: transaction.recordedAt || transaction.occurredAt || '',
         title: transaction.description,
         amount: transaction.amount,
         paidFrom: 'fund',

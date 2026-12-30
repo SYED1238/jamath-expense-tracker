@@ -7,10 +7,10 @@ import { money } from '../lib/accounting';
 import { saveKhidmatReceipt, getKhidmatReceipt, deleteKhidmatReceipt } from '../lib/receiptStore';
 import {
   createKhidmatDuty,
+  dutyDateTimeDefault,
   formatKhidmatDateTime,
   getKhidmatBalance,
   khidmatStatus,
-  localDateTimeValue,
   getLocalTimezone,
   recordKhidmatTransaction,
   markKhidmatCompleted,
@@ -95,12 +95,6 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
       dutyDate: duty?.dutyDate || localDayDate(startDate, selectedDay) || '',
     });
     setModal('assign');
-  };
-  const dutyDateTimeDefault = (dateValue) => {
-    const now = new Date();
-    if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(dateValue || '')) return localDateTimeValue(now);
-    const [year, month, day] = dateValue.split('-').map(Number);
-    return localDateTimeValue(new Date(year, month - 1, day, now.getHours(), now.getMinutes()));
   };
   const openTransaction = (type) => {
     if (!duty) return ping('Assign the Khidmat Sathis first.');
@@ -191,6 +185,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         next.settlement = duty.settlement;
         next.status = duty.status;
       }
+      let recordedAdvances = 0;
       if (!duty?.transactions?.length) {
         const issuedAt = dutyDateTimeDefault(next.dutyDate);
         sathis.forEach((item) => {
@@ -208,12 +203,19 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
             });
             next.transactions = transaction.transactions;
             next.status = transaction.status;
+            recordedAdvances += 1;
           }
         });
       }
       if (!saveDuty(next)) return;
       setModal('');
-      ping('Khidmat Sathis assigned and initial advances recorded.');
+      ping(
+        recordedAdvances > 0
+          ? 'Khidmat Sathis assigned and initial advances recorded.'
+          : duty
+            ? 'Khidmat assignment updated.'
+            : 'Khidmat Sathis assigned.'
+      );
     } catch (error) {
       ping(error.message || 'Could not assign Sathis.');
     }

@@ -10,6 +10,7 @@ import {
   khidmatLedgerEntries,
   khidmatTripExpenses,
   khidmatStatus,
+  dutyDateTimeDefault,
 } from '../src/lib/khidmat.js';
 
 const duty = () => createKhidmatDuty({
@@ -132,4 +133,20 @@ test('void transactions are excluded from Khidmat cash reconciliation', () => {
   value = { ...value, transactions: [...value.transactions, { id: 'void-expense', type: 'expense', amount: 100, expenseSource: 'advance', status: 'void' }] };
   assert.equal(getKhidmatBalance(value).cashWithSathis, 400);
   assert.equal(khidmatTripExpenses([value]).length, 0);
+});
+
+test('dutyDateTimeDefault uses the selected YYYY-MM-DD date with current clock time', () => {
+  const now = new Date(2026, 11, 30, 14, 25);
+  assert.equal(dutyDateTimeDefault('2027-01-05', now), '2027-01-05T14:25');
+  assert.equal(dutyDateTimeDefault('', now), '2026-12-30T14:25');
+  assert.equal(dutyDateTimeDefault('2026-02-30', now), '2026-12-30T14:25');
+});
+
+test('Khidmat trip expenses and reimbursements include createdAt for sorting', () => {
+  let value = add(duty(), 'expense', 100, { description: 'Water', expenseSource: 'personal' });
+  value = add(value, 'reimbursement', 100);
+  const [trip] = khidmatTripExpenses([value]);
+  assert.ok(typeof trip.createdAt === 'string' && trip.createdAt.length > 0);
+  const ledger = khidmatLedgerEntries([value]);
+  assert.ok(ledger.every((entry) => typeof entry.createdAt === 'string' && entry.createdAt.length > 0));
 });

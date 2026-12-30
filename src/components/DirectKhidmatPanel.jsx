@@ -9,7 +9,7 @@ export default function DirectKhidmatPanel({entries=[],onSave=()=>{}}){
  const [reimburse,setReimburse]=useState(''); const [error,setError]=useState('');
  const due=directKhidmatDue(entries);
  const save=()=>{try{const item=createDirectKhidmatEntry(form);if(onSave([...entries,item])===false)return;setForm({...form,amount:'',description:''});setError('Saved direct Khidmat purchase.')}catch(e){setError(e.message)}};
- const pay=()=>{try{const next=recordDirectKhidmatReimbursement(entries,{amount:reimburse});if(onSave(next)===false)return;setReimburse('');setError('Reimbursement recorded.')}catch(e){setError(e.message)}};
+ const pay=()=>{try{const next=recordDirectKhidmatReimbursement(entries,{amount:reimburse,day:form.day,timezone:form.timezone});if(onSave(next)===false)return;setReimburse('');setError('Reimbursement recorded.')}catch(e){setError(e.message)}};
  return <section className="panel" style={{marginTop:18}}>
   <div className="panelTitle"><div><b>Ameer Direct Khidmat</b><small>Record purchases without assigning two Sathis or issuing an advance.</small></div><span className="badge">Direct</span></div>
   <div className="formgrid">

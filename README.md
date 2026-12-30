@@ -20,9 +20,15 @@ npm run build
 ```
 
 ## Supabase
-Supabase project: `pvaxjctpyfwgmraecwia`. The `.env.example` includes the project URL. Set `VITE_SUPABASE_PUBLISHABLE_KEY` to the project's publishable key in your local `.env` and hosting environment. `src/lib/supabase.js` initializes the browser client, but the current UI still persists to this device's local storage. Apply `supabase/migrations/0001_initial_schema.sql`, implement and test membership-based RLS policies, authentication, receipt storage and realtime sync before using it as the authoritative shared ledger.
+Supabase project: `pvaxjctpyfwgmraecwia`. The `.env.example` includes the project URL and publishable key. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in your local `.env` and hosting environment (Vercel/Netlify/Cloudflare Pages) and redeploy.
 
-Never place `sb_secret_` or service-role keys in browser code, `VITE_*` variables or Git. Rotate any secret shared in chat.
+To activate cloud sync, auth, invite codes, and Realtime updates:
+1. In the Supabase SQL Editor, run `supabase/migrations/0001_initial_schema.sql`, `0002_khidmat_hisab.sql`, and `0003_activate_supabase.sql` in order.
+2. Open the app, tap the **Local** status pill in the header (or **Journey settings → Connect Supabase cloud**), create an account or sign in.
+3. Create a cloud journey (optionally checking **Upload existing local records** to migrate your device data) or join an existing journey with its 8-character invite code.
+4. New members join as read-only **Viewers**; an **Admin** can promote trusted members to **Finance** or **Admin** from the Cloud Sync dialog.
+
+Receipt photos stay in local IndexedDB (max 3 MB per image) and are not yet uploaded to Supabase Storage. Never place `sb_secret_` or service-role keys in browser code, `VITE_*` variables or Git. Rotate any secret shared in chat.
 
 ## Accounting
 Contributions are pooled without equalising individual amounts. Personal out-of-pocket expenses reduce the common fund only when reimbursed. Transfers between fund accounts are not expenses. Daily per-person cost is a reporting average, not an individual debt. See `docs/ACCOUNTING_MODEL.md`.

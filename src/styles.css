@@ -148,11 +148,58 @@
 .kh-file-note .kh-date-link{margin-left:6px}
 .exportBar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .exportBar .export{margin:0}
-.settingsBackupRow{margin-top:6px;padding-top:12px;border-top:1px solid #eee5e2}
+.settingsBackupRow{margin-top:6px;padding-top:12px;border-top:1px solid #eee5e2;display:flex;gap:8px;flex-wrap:wrap}
+
+/* Cloud sync pill states, banner & modal */
+.syncPill.state-synced{border-color:#c6e4d2;background:#ebf7f0;color:#206947}
+.syncPill.state-synced i{background:#238b5a}
+.syncPill.state-syncing{border-color:#f0dec0;background:#fff8eb;color:#936119}
+.syncPill.state-syncing i{background:#c58420}
+.syncPill.state-offline{border-color:#dfd9d7;background:#f5f2f1;color:#6c5f63}
+.syncPill.state-offline i{background:#8f8084}
+.syncPill.state-error{border-color:#f0cccc;background:#fdf0f0;color:#9b3232}
+.syncPill.state-error i{background:#b83939}
+
+.viewerBanner{margin-bottom:14px;padding:10px 13px;border-radius:11px;background:#fff6e8;border:1px solid #f0dec0;color:#875a1a;font-size:12px;font-weight:600}
+.cloud-modal{width:min(100%,520px)}
+.cloud-body{display:flex;flex-direction:column;gap:12px}
+.cloud-notice{display:flex;align-items:flex-start;gap:10px;padding:12px;border-radius:12px;border:1px solid #eee5e2;background:#faf6f3;font-size:12px;line-height:1.45}
+.cloud-notice svg{flex:none;margin-top:2px}
+.cloud-notice>div{flex:1;min-width:0}
+.cloud-notice b{display:block;color:#341320;font-size:12.5px}
+.cloud-notice p{margin:3px 0 0;color:#6e5e64;font-size:11.5px}
+.cloud-notice.ok{background:#f0f8f3;border-color:#cce5d6;color:#276b4b}
+.cloud-notice.warn{background:#fff6ea;border-color:#eed9ba;color:#8c5a18}
+.cloud-err-inline{color:#9d3232!important;margin-top:4px!important}
+.cloud-steps{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;font-size:12px;line-height:1.5;color:#544148}
+.cloud-steps code{background:#f4edea;padding:1px 5px;border-radius:5px;font-size:11px}
+.cloud-account-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:11px;background:#faf6f3}
+.cloud-account-row b{display:block;font-size:12.5px;color:#341320}
+.cloud-account-row small{display:block;font-size:11px;color:#7e7074}
+.cloud-card{border:1px solid #eee5e2;border-radius:12px;padding:12px;background:#fffdfa;display:flex;flex-direction:column;gap:8px}
+.cloud-card-head{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800;color:#4a353d}
+.cloud-invite-row{display:flex;align-items:center;gap:8px}
+.cloud-invite-row code{flex:1;padding:9px 11px;border-radius:9px;background:#f7f1ee;border:1px dashed #d8c8c3;font-size:14px;font-weight:800;letter-spacing:1.8px;color:#341320;text-align:center}
+.cloud-invite-row input{flex:1;min-width:0;padding:9px 10px;border:1px solid #e9dfdc;border-radius:9px;background:#fff;color:#341320;font-size:12px;letter-spacing:.8px}
+.cloud-members{display:flex;flex-direction:column;gap:6px}
+.cloud-member-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:#443039}
+.cloud-member-row select{padding:6px 8px;border:1px solid #e9dfdc;border-radius:8px;background:#fff;font-size:11.5px;color:#341320}
+.cloud-journey-list{display:flex;flex-direction:column;gap:6px}
+.cloud-journey-item{border:1px solid #e9dfdc;background:#fff;border-radius:10px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px}
+.cloud-journey-item.active{border-color:#2d835d;background:#f2f8f4}
+.cloud-journey-item b{display:block;font-size:12.5px;color:#341320}
+.cloud-journey-item small{display:block;font-size:11px;color:#7d6f73}
+.cloud-journey-item span{font-size:11px;font-weight:700;color:#2c7755}
+.cloud-check{display:flex;align-items:flex-start;gap:8px;font-size:11.5px;color:#554249;line-height:1.4}
+.cloud-check input{margin-top:2px}
+.cloud-alert{padding:9px 11px;border-radius:9px;font-size:11.5px;font-weight:600}
+.cloud-alert.err{background:#fdf0f0;border:1px solid #f0cccc;color:#9b3232}
+.cloud-alert.ok{background:#eef8f2;border:1px solid #c9e4d3;color:#246a49}
 
 @media(max-width:700px){
   .kh-overview-strip{grid-template-columns:repeat(2,1fr)}
   .exportBar{flex-direction:column}
   .exportBar .export{width:100%}
+  .settingsBackupRow{flex-direction:column}
 }
 

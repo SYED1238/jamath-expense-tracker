@@ -1,0 +1,271 @@
+const TYPES = new Set(['advance', 'expense', 'return', 'reimbursement']);
+
+function sumAmount(rows) {
+  return rows.reduce((total, row) => total + Number(row.amount || 0), 0);
+}
+
+function makeId() {
+  return globalThis.crypto?.randomUUID?.() ??
+    `kh-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export function localDateTimeValue(date = new Date()) {
+  const pad = (value) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function getLocalTimezone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+}
+
+export function localDateFor(isoString, timezone = 'Asia/Kolkata') {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: timezone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const part = Object.fromEntries(parts.map((item) => [item.type, item.value]));
+  return `${part.year}-${part.month}-${part.day}`;
+}
+
+export function formatKhidmatDateTime(transaction) {
+  const date = new Date(transaction.occurredAt);
+  if (Number.isNaN(date.getTime())) return 'Invalid transaction time';
+  return new Intl.DateTimeFormat('en-IN', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: transaction.timezone || 'Asia/Kolkata',
+  }).format(date);
+}
+
+export function createKhidmatDuty({
+  dayNumber,
+  dutyDate,
+  sathiOne,
+  sathiTwo,
+  id = makeId(),
+  createdAt = new Date().toISOString(),
+  timezone = getLocalTimezone(),
+}) {
+  const day = Number(dayNumber);
+  const first = String(sathiOne || '').trim();
+  const second = String(sathiTwo || '').trim();
+  if (!Number.isInteger(day) || day < 1 || day > 40) throw new Error('Choose a valid journey day.');
+  if (!first || !second) throw new Error('Enter both Khidmat Sathi names.');
+  if (first.toLocaleLowerCase() === second.toLocaleLowerCase()) {
+    throw new Error('Choose two different Khidmat Sathis.');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dutyDate || '')) throw new Error('Choose the Khidmat duty date.');
+
+  return {
+    id,
+    dayNumber: day,
+    dutyDate,
+    sathis: [first, second],
+    status: 'assigned',
+    createdAt,
+    createdTimezone: timezone,
+    completedAt: null,
+    submittedAt: null,
+    settlement: null,
+    transactions: [],
+  };
+}
+
+export function getKhidmatBalance(duty) {
+  const transactions = Array.isArray(duty?.transactions) ? duty.transactions : [];
+  const advances = transactions.filter((item) => item.type === 'advance');
+  const expenses = transactions.filter((item) => item.type === 'expense');
+  const returns = transactions.filter((item) => item.type === 'return');
+  const reimbursements = transactions.filter((item) => item.type === 'reimbursement');
+
+  const given = sumAmount(advances);
+  const usedFromAdvance = sumAmount(expenses.filter((item) => item.expenseSource === 'advance'));
+  const usedPersonally = sumAmount(expenses.filter((item) => item.expenseSource === 'personal'));
+  const returned = sumAmount(returns);
+  const reimbursed = sumAmount(reimbursements);
+
+  return {
+    given,
+    used: usedFromAdvance + usedPersonally,
+    usedFromAdvance,
+    usedPersonally,
+    returned,
+    reimbursed,
+    cashWithSathis: given - usedFromAdvance - returned,
+    reimbursementDue: Math.max(0, usedPersonally - reimbursed),
+  };
+}
+
+export function recordKhidmatTransaction(duty, input) {
+  if (!duty) throw new Error('Assign the two Khidmat Sathis first.');
+  if (duty.settlement?.status === 'settled') throw new Error('This Khidmat duty is already settled.');
+  if (!TYPES.has(input.type)) throw new Error('Choose a valid transaction type.');
+
+  const amount = Number(input.amount);
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter an amount greater than zero.');
+
+  const occurred = new Date(input.occurredAt);
+  if (Number.isNaN(occurred.getTime())) throw new Error('Enter a valid transaction date and time.');
+
+  const balance = getKhidmatBalance(duty);
+  const description = String(input.description || '').trim();
+
+  if (input.type === 'expense' && !description) throw new Error('Enter what the money was used for.');
+  if (input.type === 'expense' && !['advance', 'personal'].includes(input.expenseSource)) {
+    throw new Error('Choose whether the expense was paid from the shared advance or personal money.');
+  }
+  if (input.type === 'expense' && input.expenseSource === 'advance' && amount > balance.cashWithSathis + 0.0001) {
+    throw new Error('This expense is higher than the cash currently held by the Sathis.');
+  }
+  if (input.type === 'return' && amount > balance.cashWithSathis + 0.0001) {
+    throw new Error('The returned amount cannot exceed the cash currently held by the Sathis.');
+  }
+  if (input.type === 'reimbursement' && amount > balance.reimbursementDue + 0.0001) {
+    throw new Error('The reimbursement cannot exceed the pending personal expense amount.');
+  }
+
+  const now = new Date();
+  const timezone = input.timezone || getLocalTimezone();
+  const transaction = {
+    id: input.id || makeId(),
+    type: input.type,
+    amount: Math.round(amount * 100) / 100,
+    description: description || ({
+      advance: 'Advance issued by Ameer',
+      return: 'Cash returned to Ameer',
+      reimbursement: 'Personal expense reimbursed',
+    }[input.type]),
+    category: input.category || null,
+    expenseSource: input.type === 'expense' ? input.expenseSource : null,
+    paidBy: input.paidBy || null,
+    paymentMethod: input.paymentMethod || 'Cash',
+    occurredAt: occurred.toISOString(),
+    timezone,
+    recordedAt: now.toISOString(),
+    recordedTimezone: getLocalTimezone(),
+    serverReceivedAt: null,
+    receiptName: input.receiptName || null,
+    receiptDataUrl: input.receiptDataUrl || null,
+    recordedBy: input.recordedBy || null,
+  };
+
+  return { ...duty, transactions: [...duty.transactions, transaction] };
+}
+
+export function markKhidmatCompleted(duty, at = new Date().toISOString()) {
+  if (!duty) throw new Error('Khidmat duty not found.');
+  if (duty.settlement?.status === 'settled') throw new Error('This Khidmat duty is already settled.');
+  return { ...duty, completedAt: at, status: 'awaiting_hisab' };
+}
+
+export function submitKhidmatHisab(duty, at = new Date().toISOString()) {
+  if (!duty) throw new Error('Khidmat duty not found.');
+  if (duty.settlement?.status === 'settled') throw new Error('This Khidmat duty is already settled.');
+  if (!duty.completedAt) throw new Error('Mark the duty completed before submitting the hisab.');
+  return { ...duty, submittedAt: at, status: 'submitted' };
+}
+
+export function settleKhidmatDuty(duty, {
+  verifiedBy = 'Ameer',
+  verifiedAt = new Date().toISOString(),
+  timezone = getLocalTimezone(),
+} = {}) {
+  if (!duty?.submittedAt) throw new Error('The Sathis must submit the hisab before settlement.');
+  if (duty.settlement?.status === 'settled') throw new Error('This Khidmat duty is already settled.');
+  const balance = getKhidmatBalance(duty);
+  if (balance.cashWithSathis > 0.009) throw new Error('There is still cash with the Sathis. Record the return first.');
+  if (balance.reimbursementDue > 0.009) throw new Error('There are personal expenses awaiting reimbursement.');
+  return {
+    ...duty,
+    status: 'settled',
+    settlement: {
+      status: 'settled',
+      verifiedBy,
+      verifiedAt,
+      timezone,
+      serverReceivedAt: null,
+      closingBalance: balance.cashWithSathis,
+      reimbursementDue: balance.reimbursementDue,
+    },
+  };
+}
+
+export function khidmatTripExpenses(duties = []) {
+  return duties.flatMap((duty) =>
+    (duty.transactions || [])
+      .filter((transaction) => transaction.type === 'expense')
+      .map((transaction) => ({
+        id: transaction.id,
+        day: duty.dayNumber,
+        date: localDateFor(transaction.occurredAt, transaction.timezone),
+        title: transaction.description,
+        category: transaction.category || 'Khidmat',
+        amount: transaction.amount,
+        paidBy: transaction.paidBy || duty.sathis.join(' & '),
+        paidFrom: transaction.expenseSource === 'advance' ? 'fund' : 'personal',
+        method: transaction.paymentMethod || 'Cash',
+        status: 'recorded',
+        type: 'Khidmat expense',
+        dutyId: duty.id,
+      })),
+  );
+}
+
+export function khidmatLedgerEntries(duties = []) {
+  const expenses = khidmatTripExpenses(duties);
+  const reimbursements = duties.flatMap((duty) =>
+    (duty.transactions || [])
+      .filter((transaction) => transaction.type === 'reimbursement')
+      .map((transaction) => ({
+        id: transaction.id,
+        day: duty.dayNumber,
+        date: localDateFor(transaction.occurredAt, transaction.timezone),
+        title: transaction.description,
+        amount: transaction.amount,
+        paidFrom: 'fund',
+        paidBy: transaction.paidBy || 'Ameer',
+        status: 'recorded',
+        type: 'Khidmat reimbursement',
+        dutyId: duty.id,
+      })),
+  );
+  return [...expenses, ...reimbursements];
+}
+
+export function khidmatActivityEntries(duties = []) {
+  const labels = {
+    advance: 'Khidmat advance',
+    expense: 'Khidmat expense',
+    return: 'Khidmat cash returned',
+    reimbursement: 'Khidmat reimbursement',
+  };
+  return duties.flatMap((duty) =>
+    (duty.transactions || []).map((transaction) => ({
+      ...transaction,
+      date: localDateFor(transaction.occurredAt, transaction.timezone),
+      day: duty.dayNumber,
+      type: labels[transaction.type] || 'Khidmat transaction',
+      label: transaction.description,
+      paidBy: transaction.paidBy || duty.sathis.join(' & '),
+      category: transaction.category || 'Khidmat',
+      sathis: duty.sathis.join(' & '),
+    })),
+  );
+}
+
+export function khidmatStatus(duty) {
+  if (duty?.settlement?.status === 'settled') return 'Settled';
+  if (duty?.submittedAt) {
+    const balance = getKhidmatBalance(duty);
+    return balance.cashWithSathis > 0.009 || balance.reimbursementDue > 0.009
+      ? 'Partially settled'
+      : 'Submitted · awaiting verification';
+  }
+  if (duty?.completedAt) return 'Awaiting hisab';
+  if ((duty?.transactions || []).length) return 'In progress';
+  return 'Assigned';
+}

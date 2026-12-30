@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowDownLeft, ArrowUpRight, Camera, Check, CheckCircle2, Clock3,
+  ArrowDownLeft, ArrowUpRight, Camera, CheckCircle2, Clock3,
   HandCoins, ImagePlus, Plus, Receipt, RotateCcw, ShieldCheck, Users, Wallet, X,
 } from 'lucide-react';
 import { money } from '../lib/accounting';
+import { saveKhidmatReceipt, getKhidmatReceipt, deleteKhidmatReceipt } from '../lib/receiptStore';
 import {
   createKhidmatDuty,
   formatKhidmatDateTime,
@@ -55,17 +56,6 @@ function Status({ duty }) {
   const cls = value === 'Settled' ? 'done' : value.includes('Partially') || value === 'Awaiting hisab' ? 'pending' : 'active';
   return <span className={`kh-status ${cls}`}>{value}</span>;
 }
-function readReceipt(file) {
-  return new Promise((resolve, reject) => {
-    if (!file) return resolve(null);
-    if (!file.type.startsWith('image/')) return reject(new Error('Please choose a receipt photo (JPG, PNG or WebP).'));
-    if (file.size > 900 * 1024) return reject(new Error('Receipt photo must be under 900 KB. Please compress it first.'));
-    const reader = new FileReader();
-    reader.onload = () => resolve({ name: file.name, dataUrl: String(reader.result) });
-    reader.onerror = () => reject(new Error('Could not read this receipt photo.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
   const [selectedDay, setSelectedDay] = useState(1);
@@ -74,6 +64,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
   const [receiptFile, setReceiptFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [receiptPreview, setReceiptPreview] = useState(null);
 
   const duty = duties.find((item) => item.dayNumber === selectedDay) || null;
   const balance = useMemo(() => getKhidmatBalance(duty), [duty]);
@@ -127,25 +118,46 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
   const updateTransaction = async () => {
     if (!duty) return;
     setBusy(true);
+    let receipt = null;
     try {
-      const receipt = await readReceipt(receiptFile);
+      receipt = receiptFile ? await saveKhidmatReceipt(receiptFile) : null;
       const nextDuty = recordKhidmatTransaction(duty, {
         ...form,
         type: modal,
+        receiptId: receipt?.id || null,
         receiptName: receipt?.name || null,
-        receiptDataUrl: receipt?.dataUrl || null,
+        receiptType: receipt?.type || null,
+        receiptSize: receipt?.size || null,
       });
-      if (!saveDuty(nextDuty)) return;
+      if (!saveDuty(nextDuty)) {
+        if (receipt?.id) await deleteKhidmatReceipt(receipt.id);
+        return;
+      }
       setModal('');
       ping(`${typeLabels[modal]} recorded.`);
     } catch (error) {
+      if (receipt?.id) await deleteKhidmatReceipt(receipt.id).catch(() => {});
       ping(error.message || 'Could not save this transaction.');
     } finally {
       setBusy(false);
     }
   };
+  const previewReceipt = async (transaction) => {
+    try {
+      const blob = await getKhidmatReceipt(transaction.receiptId);
+      const url = URL.createObjectURL(blob);
+      setReceiptPreview({ url, name: transaction.receiptName || 'Khidmat receipt' });
+    } catch (error) {
+      ping(error.message || 'Could not open the receipt.');
+    }
+  };
+  const closeReceiptPreview = () => {
+    if (receiptPreview?.url) URL.revokeObjectURL(receiptPreview.url);
+    setReceiptPreview(null);
+  };
   const assign = () => {
     try {
+      if (duty?.settlement?.status === 'settled') throw new Error('A settled duty cannot be reassigned.');
       if (duty && duty.transactions.length) {
         if (form.sathiOne?.trim() !== duty.sathis[0] || form.sathiTwo?.trim() !== duty.sathis[1]) {
           throw new Error('Sathi assignments cannot be changed after transactions begin. Keep the audit history intact.');
@@ -232,7 +244,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
           {duty.completedAt && !duty.submittedAt && <button className="secondary" onClick={() => action((item) => submitKhidmatHisab(item), 'Hisab submission recorded.')}>Sathis submitted hisab</button>}
           {duty.submittedAt && !closed && <button className="primary" disabled={balance.cashWithSathis > 0.009 || balance.reimbursementDue > 0.009} onClick={() => action((item) => settleKhidmatDuty(item), 'Ameer verified and settled this duty.')}><ShieldCheck/> Verify & settle duty</button>}
           {closed && <div className="kh-settled"><CheckCircle2/> Verified by {duty.settlement?.verifiedBy || 'Ameer'} · {new Date(duty.settlement?.verifiedAt).toLocaleString()}</div>}
-          {!duty.transactions.length && <button className="link" onClick={openAssign}>Edit Sathi assignment</button>}
+          {!duty.transactions.length && !duty.completedAt && !closed && <button className="link" onClick={openAssign}>Edit Sathi assignment</button>}
         </div>
       </section>
 
@@ -252,7 +264,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
                 {transaction.counterparty && <small>Counterparty: {transaction.counterparty}</small>}
                 {transaction.recordedBy && <small>Recorded by: {transaction.recordedBy}</small>}
                 {transaction.notes && <small>Note: {transaction.notes}</small>}
-                {transaction.receiptDataUrl && <a href={transaction.receiptDataUrl} target="_blank" rel="noreferrer">View receipt · {transaction.receiptName}</a>}
+                {transaction.receiptId && <button className="kh-receipt-link" onClick={() => previewReceipt(transaction)}><ImagePlus size={13}/> View receipt · {transaction.receiptName}</button>}
                 <small className="kh-recorded-time">Recorded on device: {formatKhidmatDateTime({ occurredAt: transaction.recordedAt, timezone: transaction.recordedTimezone })}</small>
               </div>
               <strong>{amountPrefix}{money(transaction.amount)}</strong>
@@ -280,7 +292,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
           {modal !== 'expense' && <><Field label={modal === 'return' ? 'Returned by' : 'Given / paid by'}><input value={form.paidBy || ''} onChange={(event) => setForm({ ...form, paidBy: event.target.value })}/></Field>{modal === 'reimbursement' && <Field label="Received by"><select value={form.counterparty || duty.sathis[0]} onChange={(event) => setForm({ ...form, counterparty: event.target.value })}>{duty.sathis.map((name) => <option key={name}>{name}</option>)}</select></Field>}</>}
           <Field label="Payment method"><select value={form.paymentMethod} onChange={(event) => setForm({ ...form, paymentMethod: event.target.value })}>{methodOptions.map((method) => <option key={method}>{method}</option>)}</select></Field>
           {(modal === 'advance' || modal === 'return') && <Field label="Description (optional)"><input value={form.description || ''} onChange={(event) => setForm({ ...form, description: event.target.value })}/></Field>}
-          {modal === 'expense' && <Field label="Receipt photo (optional)"><input type="file" accept="image/*" capture="environment" onChange={(event) => setReceiptFile(event.target.files?.[0] || null)}/><small className="kh-file-note"><Camera size={13}/> JPG, PNG or WebP · max 900 KB</small></Field>}
+          {modal === 'expense' && <Field label="Receipt photo (optional)"><input type="file" accept="image/*" capture="environment" onChange={(event) => setReceiptFile(event.target.files?.[0] || null)}/><small className="kh-file-note"><Camera size={13}/> JPG, PNG or WebP · max 3 MB</small></Field>}
           {modal === 'expense' && <Field label="Notes (optional)"><input value={form.notes || ''} onChange={(event) => setForm({ ...form, notes: event.target.value })}/></Field>}
         </div>}
         <div className="modalActions">
@@ -289,6 +301,7 @@ export default function KhidmatModule({ duties = [], onSave, startDate = '' }) {
         </div>
       </section>
     </div>}
+    {receiptPreview && <div className="overlay kh-receipt-overlay" onMouseDown={(event) => event.target === event.currentTarget && closeReceiptPreview()}><section className="kh-receipt-preview"><header><b>{receiptPreview.name}</b><button className="icon" onClick={closeReceiptPreview}><X/></button></header><img src={receiptPreview.url} alt={receiptPreview.name}/></section></div>}
     {message && <div className="toast">{message}</div>}
   </section>;
 }

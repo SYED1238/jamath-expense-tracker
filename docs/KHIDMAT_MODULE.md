@@ -27,4 +27,4 @@
 - A delayed submission keeps the original `occurredAt` and journey day.
 
 ## Current implementation boundary
-The React module is offline/localStorage-first. The migration is a schema foundation only. Authentication, Ameer/Sathi authorization, RLS policies, Supabase writes, receipt Storage uploads, multi-device synchronization and cross-device conflict handling are not yet enabled. Do not use the local data store as the official shared ledger.
+The React module is offline/localStorage-first; small transaction records are kept in localStorage and receipt image blobs are kept separately in IndexedDB. JSON backups do not include receipt image files. The migration is a schema foundation only. Authentication, Ameer/Sathi authorization, RLS policies, Supabase writes, receipt Storage uploads, multi-device synchronization and cross-device conflict handling are not yet enabled. Do not use the local data store as the official shared ledger.

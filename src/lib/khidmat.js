@@ -76,7 +76,7 @@ export function createKhidmatDuty({
 }
 
 export function getKhidmatBalance(duty) {
-  const transactions = Array.isArray(duty?.transactions) ? duty.transactions : [];
+  const transactions = Array.isArray(duty?.transactions) ? duty.transactions.filter((item) => item.status !== 'void') : [];
   const advances = transactions.filter((item) => item.type === 'advance');
   const expenses = transactions.filter((item) => item.type === 'expense');
   const returns = transactions.filter((item) => item.type === 'return');
@@ -149,8 +149,10 @@ export function recordKhidmatTransaction(duty, input) {
     recordedAt: now.toISOString(),
     recordedTimezone: getLocalTimezone(),
     serverReceivedAt: null,
+    receiptId: input.receiptId || null,
     receiptName: input.receiptName || null,
-    receiptDataUrl: input.receiptDataUrl || null,
+    receiptType: input.receiptType || null,
+    receiptSize: input.receiptSize || null,
     recordedBy: input.recordedBy || null,
     counterparty: input.counterparty || null,
     notes: input.notes || null,
@@ -206,7 +208,7 @@ export function settleKhidmatDuty(duty, {
 export function khidmatTripExpenses(duties = []) {
   return duties.flatMap((duty) =>
     (duty.transactions || [])
-      .filter((transaction) => transaction.type === 'expense')
+      .filter((transaction) => transaction.status !== 'void' && transaction.type === 'expense')
       .map((transaction) => ({
         id: transaction.id,
         day: duty.dayNumber,
@@ -228,7 +230,7 @@ export function khidmatLedgerEntries(duties = []) {
   const expenses = khidmatTripExpenses(duties);
   const reimbursements = duties.flatMap((duty) =>
     (duty.transactions || [])
-      .filter((transaction) => transaction.type === 'reimbursement')
+      .filter((transaction) => transaction.status !== 'void' && transaction.type === 'reimbursement')
       .map((transaction) => ({
         id: transaction.id,
         day: duty.dayNumber,

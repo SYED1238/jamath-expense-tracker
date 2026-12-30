@@ -83,3 +83,81 @@
 .icon{width:34px;height:34px;flex:none;display:grid;place-items:center;padding:0}
 .icon svg{width:17px;height:17px}
 
+/* Khidmat overview strip, multi-duty switcher & settled history */
+.kh-overview-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px}
+.kh-overview-strip>div{background:#fff;border:1px solid #eee5e2;border-radius:12px;padding:11px 12px;min-width:0}
+.kh-overview-strip small{display:block;font-size:10px;color:#85777b;font-weight:600}
+.kh-overview-strip b{display:block;font-size:16px;color:#341320;margin-top:3px;white-space:nowrap}
+
+.kh-active-switcher{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.kh-active-switcher button{border:1px solid #e7dad6;background:#fff;color:#624d55;border-radius:999px;padding:7px 12px;font-size:11.5px;font-weight:700}
+.kh-active-switcher button.active{background:#341320;border-color:#341320;color:#fff}
+
+.kh-settled-chip{display:inline-flex;align-items:center;gap:5px;background:#eaf5ef;color:#2c7755;border-radius:999px;padding:6px 11px;font-size:11px;font-weight:700;margin-bottom:8px}
+.kh-heading-side{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.kh-icon-action{width:32px;height:32px;border:1px solid #e9dfdc;border-radius:9px;background:#fffdfa;color:#5d464f;display:grid;place-items:center;padding:0}
+.kh-icon-action:active{background:#f8eeec}
+
+.kh-sathi-breakdown{background:#faf6f3;border-radius:11px;padding:10px 12px;margin:10px 0 4px}
+.kh-breakdown-head{font-size:10px;letter-spacing:.9px;text-transform:uppercase;color:#937e84;font-weight:800;margin-bottom:7px}
+.kh-breakdown-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}
+.kh-breakdown-item b{display:block;font-size:11.5px;color:#3f2b33}
+.kh-breakdown-item small{display:block;font-size:10.5px;color:#786a6e;margin-top:2px;line-height:1.35}
+
+.kh-secondary-bar{margin-top:10px;padding-top:10px;border-top:1px dashed #ece2de;display:flex;justify-content:center}
+.kh-new-shift-btn{display:inline-flex;align-items:center;gap:5px;color:#69384f;font-size:12px;font-weight:700}
+
+.kh-tx-actions{display:flex;align-items:center;gap:12px;margin-top:4px;flex-wrap:wrap}
+.kh-void-btn{display:inline-flex;align-items:center;gap:4px;border:0;background:none;padding:4px 0 0;color:#9d4a4a;font-size:11px;font-weight:700}
+.kh-void-tag{display:inline-flex;align-items:center;margin-left:6px;padding:2px 6px;border-radius:999px;background:#f7e9e9;color:#9d3838;font-size:9.5px;font-weight:800;vertical-align:middle}
+.kh-void-note{color:#9d4a4a!important;font-style:italic}
+.is-void{opacity:.62}
+.is-void b,.is-void>strong{text-decoration:line-through}
+
+.kh-settled-history{margin-top:14px}
+.kh-history-heading{display:inline-flex!important;align-items:center;gap:7px}
+.kh-history-controls{display:flex;flex-direction:column;gap:9px;margin-bottom:12px}
+.kh-segmented{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:#f6f0ed;padding:4px;border-radius:10px}
+.kh-segmented button{border:0;background:transparent;color:#746469;border-radius:8px;padding:8px 10px;font-size:11.5px;font-weight:700}
+.kh-segmented button.active{background:#fff;color:#341320;box-shadow:0 2px 8px #34132012}
+.kh-history-search{max-width:none}
+.kh-history-list{display:flex;flex-direction:column;gap:9px}
+.kh-archive-card{border:1px solid #ede3df;border-radius:12px;background:#fffdfa;overflow:hidden}
+.kh-archive-summary{width:100%;border:0;background:transparent;padding:12px 13px;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left}
+.kh-archive-summary small{display:block;font-size:10px;letter-spacing:.7px;color:#a9746c;font-weight:800}
+.kh-archive-summary b{display:block;font-size:13.5px;color:#341320;margin:4px 0 3px}
+.kh-archive-summary span{display:block;font-size:11px;color:#786a6e}
+.kh-archive-side{display:flex;align-items:center;gap:6px;flex-shrink:0;color:#786a6e}
+.kh-archive-body{padding:0 13px 13px;border-top:1px solid #f1eae7}
+.kh-archive-body .kh-settled{margin-top:10px}
+.kh-archive-note{display:block;font-size:11.5px;color:#6c5c62;margin-top:6px;font-style:italic}
+.kh-archive-tx{margin-top:10px;display:flex;flex-direction:column;gap:6px}
+.kh-archive-tx-row{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid #f3ece9}
+.kh-archive-tx-row:last-child{border:0}
+.kh-archive-tx-row b{display:block;font-size:11.5px;color:#443039}
+.kh-archive-tx-row small{display:block;font-size:10.5px;color:#827579;margin-top:2px}
+.kh-archive-tx-row strong{font-size:11.5px;color:#4c3940;white-space:nowrap}
+.kh-archive-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid #f1eae7}
+.kh-archive-actions .secondary{flex:1;min-width:120px}
+.kh-muted{color:#8c7f83;font-size:11px}
+
+.kh-span-full{grid-column:1 / -1}
+.kh-sathi-row{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.kh-chips{display:flex;flex-wrap:wrap;gap:6px;margin:-4px 0 8px}
+.kh-chips button{border:1px solid #e7dad6;background:#faf6f3;color:#5e4951;border-radius:999px;padding:5px 10px;font-size:11px;font-weight:700}
+.kh-chips button.active{background:#341320;border-color:#341320;color:#fff}
+.kh-assign-row-actions{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.kh-assign-row-actions .field{flex:1;min-width:170px;margin:0}
+.kh-file-note .kh-date-link{margin-left:6px}
+.exportBar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.exportBar .export{margin:0}
+.settingsBackupRow{margin-top:6px;padding-top:12px;border-top:1px solid #eee5e2}
+
+@media(max-width:700px){
+  .kh-overview-strip{grid-template-columns:repeat(2,1fr)}
+  .kh-sathi-row{grid-template-columns:1fr}
+  .kh-assign-row-actions{flex-direction:column;align-items:stretch}
+  .exportBar{flex-direction:column}
+  .exportBar .export{width:100%}
+}
+

@@ -98,6 +98,7 @@ export function createKhidmatDuty({
   sathiOne,
   sathiTwo,
   sathis: assignedSathis,
+  label = '',
   id = makeId(),
   createdAt = new Date().toISOString(),
   timezone = getLocalTimezone(),
@@ -117,6 +118,7 @@ export function createKhidmatDuty({
     id,
     dayNumber: day,
     dutyDate,
+    label: String(label || '').trim() || null,
     sathis,
     status: 'assigned',
     createdAt,
@@ -237,6 +239,7 @@ export function settleKhidmatDuty(duty, {
   verifiedBy = 'Ameer',
   verifiedAt = new Date().toISOString(),
   timezone = getLocalTimezone(),
+  notes = '',
 } = {}) {
   if (!duty?.submittedAt) throw new Error('The Sathis must submit the hisab before settlement.');
   if (duty.settlement?.status === 'settled') throw new Error('This Khidmat duty is already settled.');
@@ -248,14 +251,158 @@ export function settleKhidmatDuty(duty, {
     status: 'settled',
     settlement: {
       status: 'settled',
-      verifiedBy,
+      verifiedBy: String(verifiedBy || 'Ameer').trim() || 'Ameer',
       verifiedAt,
       timezone,
+      notes: String(notes || '').trim() || null,
       serverReceivedAt: null,
       closingBalance: balance.cashWithSathis,
       reimbursementDue: balance.reimbursementDue,
     },
   };
+}
+
+export function voidKhidmatTransaction(duty, transactionId, {
+  reason = '',
+  at = new Date().toISOString(),
+  timezone = getLocalTimezone(),
+} = {}) {
+  if (!duty) throw new Error('Khidmat duty not found.');
+  if (duty.settlement?.status === 'settled') throw new Error('Reopen this duty before voiding a transaction.');
+  const target = (duty.transactions || []).find((item) => item.id === transactionId);
+  if (!target) throw new Error('Transaction not found.');
+  if (target.status === 'void') throw new Error('This transaction is already void.');
+
+  const simulated = duty.transactions.map((item) =>
+    item.id === transactionId
+      ? {
+          ...item,
+          status: 'void',
+          voidedAt: at,
+          voidTimezone: timezone,
+          voidReason: String(reason || '').trim() || null,
+        }
+      : item,
+  );
+  const nextBalance = getKhidmatBalance({ ...duty, transactions: simulated });
+  if (nextBalance.cashWithSathis < -0.009) {
+    throw new Error('Cannot void this advance because part of it has already been spent or returned. Void those entries first.');
+  }
+  if (nextBalance.usedPersonally - nextBalance.reimbursed < -0.009) {
+    throw new Error('Cannot void this personal expense because it has already been reimbursed. Void the reimbursement first.');
+  }
+
+  const hasActive = simulated.some((item) => item.status !== 'void');
+  return {
+    ...duty,
+    submittedAt: null,
+    status: duty.completedAt ? 'awaiting_hisab' : hasActive ? 'in_progress' : 'assigned',
+    transactions: simulated,
+  };
+}
+
+export function splitKhidmatDutiesForDay(duties = [], dayNumber) {
+  const day = Number(dayNumber);
+  const forDay = (duties || []).filter((item) => Number(item.dayNumber) === day);
+  const activeDuties = forDay
+    .filter((item) => item.settlement?.status !== 'settled')
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  const settledDuties = forDay
+    .filter((item) => item.settlement?.status === 'settled')
+    .sort((a, b) => String(b.settlement?.verifiedAt || b.createdAt || '').localeCompare(String(a.settlement?.verifiedAt || a.createdAt || '')));
+  return { activeDuties, settledDuties };
+}
+
+export function getKhidmatSathiBreakdown(duty) {
+  const sathis = Array.isArray(duty?.sathis) ? duty.sathis : [];
+  const activeTx = (duty?.transactions || []).filter((item) => item.status !== 'void');
+  const norm = (value) => String(value || '').trim().toLocaleLowerCase();
+  const round = (value) => Math.round(value * 100) / 100;
+
+  return sathis.map((name) => {
+    const key = norm(name);
+    const advanceGiven = sumAmount(activeTx.filter((t) => t.type === 'advance' && norm(t.counterparty) === key));
+    const spentFromAdvance = sumAmount(activeTx.filter((t) => t.type === 'expense' && t.expenseSource === 'advance' && norm(t.paidBy) === key));
+    const spentPersonally = sumAmount(activeTx.filter((t) => t.type === 'expense' && t.expenseSource === 'personal' && norm(t.paidBy) === key));
+    const returned = sumAmount(activeTx.filter((t) => t.type === 'return' && norm(t.paidBy) === key));
+    const reimbursed = sumAmount(activeTx.filter((t) => t.type === 'reimbursement' && norm(t.counterparty) === key));
+    return {
+      name,
+      advanceGiven: round(advanceGiven),
+      spentFromAdvance: round(spentFromAdvance),
+      spentPersonally: round(spentPersonally),
+      returned: round(returned),
+      reimbursed: round(reimbursed),
+      personalDue: Math.max(0, round(spentPersonally - reimbursed)),
+    };
+  });
+}
+
+export function getKhidmatSummary(duties = []) {
+  const list = Array.isArray(duties) ? duties : [];
+  let activeDuties = 0;
+  let settledDuties = 0;
+  let totalGiven = 0;
+  let totalUsed = 0;
+  let totalReturned = 0;
+  let totalCashPending = 0;
+  let totalReimbursementDue = 0;
+  for (const item of list) {
+    if (item.settlement?.status === 'settled') settledDuties += 1;
+    else activeDuties += 1;
+    const b = getKhidmatBalance(item);
+    totalGiven += b.given;
+    totalUsed += b.used;
+    totalReturned += b.returned;
+    totalCashPending += Math.max(0, b.cashWithSathis);
+    totalReimbursementDue += Math.max(0, b.reimbursementDue);
+  }
+  const r = (v) => Math.round(v * 100) / 100;
+  return {
+    totalDuties: list.length,
+    activeDuties,
+    settledDuties,
+    totalGiven: r(totalGiven),
+    totalUsed: r(totalUsed),
+    totalReturned: r(totalReturned),
+    totalCashPending: r(totalCashPending),
+    totalReimbursementDue: r(totalReimbursementDue),
+  };
+}
+
+export function formatKhidmatSummaryText(duty) {
+  if (!duty) return '';
+  const balance = getKhidmatBalance(duty);
+  const inr = (value) =>
+    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(Number(value || 0));
+  const heading = `Khidmat Hisab — Day ${String(duty.dayNumber).padStart(2, '0')}${duty.label ? ` (${duty.label})` : ''}`;
+  const dateLabel = formatDisplayDate(duty.dutyDate) || duty.dutyDate || '';
+  const activeExpenses = (duty.transactions || []).filter((t) => t.status !== 'void' && t.type === 'expense');
+  const lines = [
+    heading,
+    `Date: ${dateLabel}`,
+    `Sathis: ${(duty.sathis || []).join(', ')}`,
+    `Status: ${khidmatStatus(duty)}`,
+    '',
+    `Given: ${inr(balance.given)}`,
+    `Used: ${inr(balance.used)} (Advance: ${inr(balance.usedFromAdvance)}, Personal: ${inr(balance.usedPersonally)})`,
+    `Returned: ${inr(balance.returned)}`,
+    `Cash outstanding: ${inr(balance.cashWithSathis)}`,
+  ];
+  if (balance.reimbursementDue > 0.009) {
+    lines.push(`Reimbursement due: ${inr(balance.reimbursementDue)}`);
+  }
+  if (activeExpenses.length) {
+    lines.push('', 'Expenses:');
+    activeExpenses.forEach((tx) => {
+      lines.push(`- ${tx.description}: ${inr(tx.amount)} (${tx.expenseSource === 'advance' ? 'Shared' : 'Personal'}${tx.paidBy ? ` · ${tx.paidBy}` : ''})`);
+    });
+  }
+  if (duty.settlement?.status === 'settled') {
+    lines.push('', `Verified by: ${duty.settlement.verifiedBy || 'Ameer'} · ${formatDisplayDateTime(duty.settlement.verifiedAt, duty.settlement.timezone)}`);
+    if (duty.settlement.notes) lines.push(`Note: ${duty.settlement.notes}`);
+  }
+  return lines.join('\n');
 }
 
 export function reopenKhidmatDuty(duty, {
@@ -312,6 +459,7 @@ export function khidmatTripExpenses(duties = []) {
         status: 'recorded',
         type: 'Khidmat expense',
         dutyId: duty.id,
+        dutyLabel: duty.label || null,
       })),
   );
 }
@@ -333,6 +481,7 @@ export function khidmatLedgerEntries(duties = []) {
         status: 'recorded',
         type: 'Khidmat reimbursement',
         dutyId: duty.id,
+        dutyLabel: duty.label || null,
       })),
   );
   return [...expenses, ...reimbursements];
@@ -351,11 +500,12 @@ export function khidmatActivityEntries(duties = []) {
       date: localDateFor(transaction.occurredAt, transaction.timezone),
       day: duty.dayNumber,
       type: labels[transaction.type] || 'Khidmat transaction',
-      sign: transaction.type === 'return' ? '+' : '−',
+      sign: transaction.status === 'void' ? '' : (transaction.type === 'return' ? '+' : '−'),
       label: transaction.description,
       paidBy: transaction.paidBy || duty.sathis.join(' & '),
       category: transaction.category || 'Khidmat',
       sathis: duty.sathis.join(' & '),
+      dutyLabel: duty.label || null,
     })),
   );
 }

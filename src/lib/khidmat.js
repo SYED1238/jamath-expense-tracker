@@ -278,6 +278,6 @@ export function khidmatStatus(duty) {
       : 'Submitted · awaiting verification';
   }
   if (duty?.completedAt) return 'Awaiting hisab';
-  if ((duty?.transactions || []).length) return 'In progress';
+  if ((duty?.transactions || []).some((transaction) => transaction.status !== 'void')) return 'In progress';
   return 'Assigned';
 }

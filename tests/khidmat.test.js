@@ -126,3 +126,10 @@ test('personal Khidmat expense is a trip cost but not fund outflow until reimbur
   assert.equal(ledger.filter((item) => item.paidFrom === 'fund').reduce((s, item) => s + item.amount, 0), 100);
   assert.equal(khidmatTripExpenses([value]).length, 1);
 });
+
+test('void transactions are excluded from Khidmat cash reconciliation', () => {
+  let value = add(duty(), 'advance', 400);
+  value = { ...value, transactions: [...value.transactions, { id: 'void-expense', type: 'expense', amount: 100, expenseSource: 'advance', status: 'void' }] };
+  assert.equal(getKhidmatBalance(value).cashWithSathis, 400);
+  assert.equal(khidmatTripExpenses([value]).length, 0);
+});

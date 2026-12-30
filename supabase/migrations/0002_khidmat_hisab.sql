@@ -60,7 +60,8 @@ create table public.khidmat_transactions (
 
 create table public.khidmat_settlements (
   id uuid primary key default gen_random_uuid(),
-  duty_id uuid not null unique references public.khidmat_duties(id) on delete cascade,
+  duty_id uuid not null references public.khidmat_duties(id) on delete cascade,
+  submission_revision integer not null default 1 check (submission_revision >= 1),
   submitted_at timestamptz,
   submitted_timezone text,
   server_received_at timestamptz not null default now(),
@@ -73,7 +74,8 @@ create table public.khidmat_settlements (
   reimbursement_due numeric(12,2) not null default 0 check (reimbursement_due >= 0),
   notes text,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  unique (duty_id, submission_revision)
 );
 
 create index khidmat_duties_journey_day_idx
